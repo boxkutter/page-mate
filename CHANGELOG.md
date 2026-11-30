@@ -2,6 +2,14 @@
 
 All notable changes to PageMate. (Versions before the rename were called "Kokoro Page Reader".)
 
+## 1.11.0
+- New: **translate a whole site as you browse.** Right-click a page → **Always translate this site**, and from then on every page you open on that site
+  (and its subdomains) is translated as it loads, so following a link no longer drops you back into the original language. Pages already in your language
+  are left alone with no message, and the "Translated" banner fades away by itself (**Show original** is there while it shows; right-click →
+  *Translate this page* switches too). Choose the same menu entry again, or **Remove** the site in Settings → *7. Translation*, to stop.
+- The browser asks permission for each site you turn on (only that site); PageMate gives it back when you stop, unless you had already allowed it for
+  something else. The list of sites stays in this browser. A tiny script is registered for just those sites; every other page is untouched.
+
 ## 1.10.0
 - New: **translation.** Right-click selected text → **Translate selection** for a card with the translation (with **Copy** and **Read aloud**), or right-click
   a page (or the toolbar icon) → **Translate this page** to translate it in place: layout, links and buttons stay as they are, **Show original** switches

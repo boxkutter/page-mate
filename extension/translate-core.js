@@ -45,6 +45,30 @@
   }
   const hasLetters = s => /\p{L}/u.test(String(s));
 
+  // ---------- sites (translate every page of a site as you browse) ----------
+
+  // "https://www.example.com/a?b" -> "example.com". '' for anything that isn't an ordinary web address (or is an IPv6 one).
+  function siteHost(url) {
+    let u;
+    try { u = new URL(String(url)); } catch (_) { return ''; }
+    if (!/^https?:$/.test(u.protocol)) return '';
+    const h = u.hostname.toLowerCase().replace(/\.$/, '');
+    if (!h || h.includes(':') || h.includes('[')) return '';
+    return h.replace(/^www\./, '');
+  }
+  const plainHost = h => /^\d+(\.\d+){3}$/.test(h) || !h.includes('.');   // an IPv4 address or "localhost": matches only itself
+  // The permission / script match pattern for a site: the host and its subdomains (or just the host for an IP address).
+  function sitePattern(host) {
+    if (!host) return '';
+    return plainHost(host) ? '*://' + host + '/*' : '*://*.' + host + '/*';
+  }
+  // Is this address on that site?
+  function onSite(host, url) {
+    const h = siteHost(url);
+    if (!h || !host) return false;
+    return h === host || (!plainHost(host) && h.endsWith('.' + host));
+  }
+
   // ---------- addresses ----------
 
   // Accepts "192.168.1.50:5000", "http://host:5000", ".../translate" and returns the base the API hangs off.
@@ -197,7 +221,7 @@
     return e.message || String(e);
   }
 
-  const api = { LANGS, GOOGLE_ORIGIN, normLang, sameLang, langName, hasLetters, apiBase, origin, translate, test, errorMessage, clearCache: () => cache.clear() };
+  const api = { LANGS, GOOGLE_ORIGIN, siteHost, sitePattern, onSite, normLang, sameLang, langName, hasLetters, apiBase, origin, translate, test, errorMessage, clearCache: () => cache.clear() };
   root.KTranslate = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof self !== 'undefined' ? self : globalThis);

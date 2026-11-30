@@ -190,6 +190,11 @@
     </div>
     <label class="check"><input id="trRead" type="checkbox"> When I read a page aloud that isn’t in this language, translate it first</label>
     <p class="help">PageMate checks the page’s language, and if it differs it translates the text before sending it to your Kokoro server, so an English voice reads English. The page itself is not changed. Long pages take a while to translate before reading starts (a self-hosted translator on a slow computer more so). Keep “Translate into” on English unless your Kokoro voice speaks another language.</p>
+    <h3 style="margin:18px 0 4px;font-size:15px">Sites translated automatically</h3>
+    <p class="help" style="margin-top:0">Right-click a page and choose <b>Always translate this site</b>: from then on, each page you open on that site (and its subdomains) is translated as it loads, with no clicking.
+      Pages already in your language are left alone. The list stays in this browser; the browser asks permission for each site. Choose the same menu entry again, or remove the site here, to stop.</p>
+    <p id="trSitesNone" class="help">No sites yet.</p>
+    <ul id="trSites" style="list-style:none;margin:0;padding:0"></ul>
   </section>
 
   <section>

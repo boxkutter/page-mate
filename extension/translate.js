@@ -171,11 +171,11 @@
     return (document.body.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 2500);
   }
 
-  function doneBanner() {
+  function doneBanner(autoHide = 0) {
     const title = showing === 'translated'
       ? 'Translated' + (names.from ? ' from ' + names.from : '') + (names.to ? ' to ' + names.to : '')
       : 'Showing the original';
-    banner(title, { buttons: [btn(showing === 'translated' ? 'Show original' : 'Show translation', toggleShowing, 'ghost')] });
+    banner(title, { autoHide, buttons: [btn(showing === 'translated' ? 'Show original' : 'Show translation', toggleShowing, 'ghost')] });
   }
 
   function toggleShowing() { setShowing(showing === 'translated' ? 'original' : 'translated'); }
@@ -191,21 +191,24 @@
     if (which === 'translated') flushLater(true);   // anything the page added while the original was showing
   }
 
-  async function translatePage() {
+  // auto: started by itself because the site is on the "always translate" list. It stays quiet unless it has something to do:
+  // a page already in your language is left alone with no message, and the "Translated" banner fades away by itself.
+  async function translatePage(auto = false) {
     if (phase === 'working') return;
-    if (phase === 'on') { toggleShowing(); return; }
-    if (!document.body) { banner('Found no text to translate here.', { autoHide: 4000 }); return; }
+    if (phase === 'on') { if (!auto) toggleShowing(); return; }
+    if (!document.body) { if (!auto) banner('Found no text to translate here.', { autoHide: 4000 }); return; }
     const token = ++runToken;
     phase = 'working';
     cancelled = false;
-    banner('Translating…', { busy: true, buttons: [btn('Stop', () => { cancelled = true; }, 'ghost')] });
+    if (!auto) banner('Translating…', { busy: true, buttons: [btn('Stop', () => { cancelled = true; }, 'ghost')] });
     const chk = await send({ type: 'kt-check', sample: pageSample(), htmlLang: document.documentElement.lang || '' });
     if (token !== runToken || dead) return;
     if (!chk || !chk.ok) { phase = 'idle'; banner((chk && chk.error) || 'Couldn’t translate this page.', { err: true, buttons: errorButtons(chk) }); return; }
     names = { from: chk.langName || '', to: chk.targetName || '' };
-    if (chk.same) { phase = 'idle'; banner('This page already looks like ' + (names.to || 'your language') + '.', { autoHide: 4000 }); return; }
+    if (chk.same) { phase = 'idle'; if (!auto) banner('This page already looks like ' + (names.to || 'your language') + '.', { autoHide: 4000 }); return; }
     const nodes = visibleFirst(textNodesIn(document.body));
-    if (!nodes.length) { phase = 'idle'; banner('Found no text to translate here.', { autoHide: 4000 }); return; }
+    if (!nodes.length) { phase = 'idle'; if (!auto) banner('Found no text to translate here.', { autoHide: 4000 }); return; }
+    if (auto) banner('Translating…', { busy: true, buttons: [btn('Stop', () => { cancelled = true; }, 'ghost')] });
     showing = 'translated';
     const r = await translateNodes(nodes, token, p => { if (token === runToken && panel) banner('Translating… ' + Math.round(p * 100) + '%', { busy: true, buttons: [btn('Stop', () => { cancelled = true; }, 'ghost')] }); });
     if (token !== runToken || dead) return;
@@ -213,7 +216,7 @@
     if (r.ok) {
       names.from = names.from || r.detectedName || '';
       watchPage();
-      doneBanner();
+      doneBanner(auto ? 6000 : 0);
     } else if (r.cancelled) {
       watchPage();
       banner('Stopped. Part of the page is translated.', { buttons: [btn('Show original', () => setShowing('original'), 'ghost')] });
@@ -319,7 +322,8 @@
     if (!msg || dead) return;
     switch (msg.type) {
       case 'kt-ping': sendResponse({ alive: true, phase, showing }); return;
-      case 'kt-page': translatePage(); sendResponse(true); return;
+      case 'kt-page': translatePage(!!msg.auto); sendResponse(true); return;
+      case 'kt-note': banner(String(msg.text || ''), { err: !!msg.err, autoHide: msg.err ? 9000 : 5000 }); sendResponse(true); return;
       case 'kt-selection': translateSelection(selectedText() || msg.text); sendResponse(true); return;
       case 'kt-auto': {   // the shortcut: the selection if there is one, otherwise the page
         const t = selectedText();

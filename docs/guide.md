@@ -83,6 +83,14 @@ Code, form fields and anything marked `translate="no"` or `class="notranslate"` 
 **Show original** / **Show translation**; choosing **Translate this page** again does the same switch. Text the page adds later (feeds, single-page
 apps) is translated as it appears. If the page is already in your language, PageMate says so and changes nothing. Reload the page to undo everything.
 
+**Translate a whole site as you browse.** Right-click the page (or the toolbar icon) and choose **Always translate this site**. The browser asks
+whether PageMate may use that one site; after you allow it, the current page is translated and so is every page you open on that site and its subdomains
+(for example `www.example.com` and `fr.example.com`), without clicking anything. A page that is already in your language is left alone with no message, and
+the "Translated" banner disappears after a few seconds (use **Translate this page** from the right-click menu to switch between the original and the translation).
+To stop, choose the same menu entry again (it then reads *Stop translating this site automatically*), or press **Remove** next to the site in Settings →
+*7. Translation* → *Sites translated automatically*. Stopping gives back the site permission PageMate asked for.
+The translator you chose still decides where the text goes; with Google, every page of that site is sent to Google as you browse it.
+
 **Shortcut.** *Translate the selection, or this page* has a slot on your browser's shortcuts page (no key by default): with text selected it
 translates the selection, otherwise the page.
 

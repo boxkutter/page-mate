@@ -274,6 +274,29 @@ $('trTest').addEventListener('click', async () => {
     $('trTest').disabled = false;
   }
 });
+// Sites that are translated automatically (the list itself is kept and acted on by the background script).
+async function trShowSites() {
+  const { translateSites } = await chrome.storage.local.get({ translateSites: [] });
+  const list = Array.isArray(translateSites) ? translateSites : [];
+  const ul = $('trSites');
+  ul.textContent = '';
+  $('trSitesNone').hidden = list.length > 0;
+  for (const s of list) {
+    const li = document.createElement('li');
+    li.style.cssText = 'display:flex;align-items:center;gap:10px;padding:5px 0';
+    const name = document.createElement('span');
+    name.textContent = s.host;
+    name.style.flex = '1';
+    const rm = document.createElement('button');
+    rm.type = 'button'; rm.className = 'ghost'; rm.textContent = 'Remove';
+    rm.setAttribute('aria-label', 'Stop translating ' + s.host + ' automatically');
+    rm.addEventListener('click', async () => { rm.disabled = true; await chrome.runtime.sendMessage({ type: 'kt-site-remove', host: s.host }).catch(() => {}); trShowSites(); });
+    li.append(name, rm);
+    ul.append(li);
+  }
+}
+chrome.storage.onChanged.addListener((c, area) => { if (area === 'local' && c.translateSites) trShowSites(); });
+trShowSites();
 chrome.permissions.onAdded.addListener(trShowAccess);
 chrome.permissions.onRemoved.addListener(trShowAccess);
 

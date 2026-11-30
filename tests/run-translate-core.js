@@ -147,6 +147,13 @@ const rejects = async (p) => { try { await p; return null; } catch (e) { return 
     check('cancelling stops further requests', stop.ok === false && stop.cancelled === true && calls >= 1 && calls < 3, calls + ' calls');
   }
 
+  // ---- sites
+  check('siteHost: drops www and the path, keeps the rest', K.siteHost('https://www.Example.com/a/b?c=1') === 'example.com' && K.siteHost('http://news.example.co.uk/') === 'news.example.co.uk');
+  check('siteHost: only web addresses (not browser pages, files, IPv6)', !K.siteHost('chrome://extensions') && !K.siteHost('file:///tmp/a.html') && !K.siteHost('about:blank') && !K.siteHost('http://[::1]/') && !K.siteHost('') && !K.siteHost(null));
+  check('sitePattern: a domain covers its subdomains; an IP or localhost covers only itself', K.sitePattern('example.com') === '*://*.example.com/*' && K.sitePattern('127.0.0.1') === '*://127.0.0.1/*' && K.sitePattern('localhost') === '*://localhost/*' && K.sitePattern('') === '');
+  check('onSite: the site, its www and its subdomains match; look-alikes do not', K.onSite('example.com', 'https://example.com/x') && K.onSite('example.com', 'https://www.example.com/') && K.onSite('example.com', 'http://fr.example.com/a') && !K.onSite('example.com', 'https://notexample.com/') && !K.onSite('example.com', 'https://example.com.evil.org/') && !K.onSite('example.com', 'chrome://extensions'));
+  check('onSite: an IP matches only itself', K.onSite('127.0.0.1', 'http://127.0.0.1:8080/a') && !K.onSite('127.0.0.1', 'http://10.127.0.0.1/') && !K.onSite('', 'https://a.com/'));
+
   console.log(failed ? `\n${failed} FAILED` : '\nall passed');
   process.exit(failed ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(2); });

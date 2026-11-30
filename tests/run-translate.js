@@ -78,7 +78,7 @@ const EN = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Cl
       else { res.statusCode = 404; res.end(); }
     });
   });
-  const web = http.createServer((req, res) => { res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end(req.url.startsWith('/en') ? EN : ES); });
+  const web = http.createServer((req, res) => { res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end(req.url.split('?')[0] === '/en' ? EN : ES); });
   for (const s of [trServer, kokoro, web]) await new Promise(r => s.listen(0, '127.0.0.1', r));
   const url = s => 'http://127.0.0.1:' + s.address().port;
 
@@ -251,6 +251,57 @@ const EN = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Cl
     check('if the translator is down nothing is spoken (never the foreign text), and the player is left open with an error', seen.speech.length === 0 && ping && ping.open === true && !ping.session, JSON.stringify(ping) + ' spoken=' + seen.speech.length);
     translatorUp = true;
     await worker.evaluate(() => stopSession({ notifyTab: true }));
+    await page.close();
+  }
+
+  // ================= a whole site, as you browse =================
+  {
+    // (A click on the menu entry can't be made headlessly, and the permission prompt can't be answered, so the permission call is
+    // answered "yes": the test copy of the extension already holds it. Everything after it is the real code.)
+    await worker.evaluate(() => { chrome.permissions.request = async () => true; });
+    const { page } = await open('/es');
+    const on = await worker.evaluate(u => ktSiteSet(u, true), url(web) + '/es');
+    const reg = await worker.evaluate(() => chrome.scripting.getRegisteredContentScripts({ ids: ['kt-boot'] }));
+    const stored = (await worker.evaluate(() => chrome.storage.local.get('translateSites'))).translateSites;
+    check('“Always translate this site” saves the site and registers the small boot script for just that site', on.ok && on.on && on.host === '127.0.0.1' && stored.length === 1 && stored[0].host === '127.0.0.1' && reg.length === 1 && reg[0].matches.join() === '*://127.0.0.1/*' && reg[0].js.join() === 'translate-boot.js', JSON.stringify({ on, stored, reg: reg.map(r => r.matches) }));
+
+    seen.translate.length = 0;
+    await Promise.all([page.waitForNavigation({ waitUntil: 'load' }), page.click('#lnk')]);
+    const auto = await waitFor(async () => (await txt(page, '#p2')).startsWith('Modal harmony') ? true : null, 15000);
+    const u1 = await waitFor(async () => { const x = await ui(page); return x && /Translated from Spanish to English/.test(x.text) ? x : null; }, 8000);
+    check('following a link on that site translates the new page by itself, with no click', !!auto && (await txt(page, 'h1')) === 'Welcome to the class' && !!u1 && u1.buttons.includes('Show original') && seen.translate.length > 0);
+    check('…and leaves code and "do not translate" text alone', (await txt(page, '#keep')) === 'Mantener este texto' && (await txt(page, '#code')).includes('saludo'));
+    await clickUi(page, 'Show original');
+    check('Show original still works on an automatically translated page', (await txt(page, '#p2')).startsWith('La armonía'));
+    const gone = await waitFor(async () => { await clickUi(page, 'Show translation'); return (await txt(page, '#p2')).startsWith('Modal harmony') ? true : null; }, 4000);
+    check('…and so does Show translation', !!gone);
+
+    seen.translate.length = 0;
+    await page.goto(url(web) + '/en', { waitUntil: 'load' });
+    await sleep(2500);
+    check('a page already in your language is left alone: no banner, nothing sent to the translator', (await ui(page)) === null && seen.translate.length === 0 && (await txt(page, 'h1')) === 'Welcome to the class');
+
+    const off = await worker.evaluate(u => ktSiteSet(u, false), url(web) + '/es');
+    const reg2 = await worker.evaluate(() => chrome.scripting.getRegisteredContentScripts({ ids: ['kt-boot'] }));
+    check('turning it off empties the list and unregisters the boot script', off.ok && !off.on && reg2.length === 0 && ((await worker.evaluate(() => chrome.storage.local.get('translateSites'))).translateSites || []).length === 0);
+    seen.translate.length = 0;
+    await page.goto(url(web) + '/es', { waitUntil: 'load' });
+    await sleep(2500);
+    check('after that, pages on the site are no longer translated by themselves', (await txt(page, '#p2')).startsWith('La armonía') && (await ui(page)) === null && seen.translate.length === 0);
+    const bad = await worker.evaluate(() => ktSiteSet('chrome://extensions', true));
+    check('only ordinary web addresses can be turned on', !bad.ok && /ordinary web pages/.test(bad.error));
+
+    // the list in Settings, and removing a site from there
+    await worker.evaluate(u => ktSiteSet(u, true), url(web) + '/es');
+    const o = await browser.newPage();
+    o.on('pageerror', e => errors.push(e.message));
+    await o.goto(X + 'options.html#translation');
+    const row = await waitFor(() => o.$eval('#trSites', e => e.textContent), 6000);
+    check('Settings lists the site', /127\.0\.0\.1/.test(row || '') && (await o.$eval('#trSitesNone', e => e.hidden)) === true, row);
+    await o.evaluate(() => document.querySelector('#trSites button').click());
+    const emptied = await waitFor(async () => ((await worker.evaluate(() => chrome.storage.local.get('translateSites'))).translateSites || []).length === 0 && (await o.$eval('#trSitesNone', e => !e.hidden)) ? true : null, 6000);
+    check('Remove there stops translating the site and clears the list', !!emptied && (await worker.evaluate(() => chrome.scripting.getRegisteredContentScripts({ ids: ['kt-boot'] }))).length === 0);
+    await o.close();
     await page.close();
   }
 

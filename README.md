@@ -6,7 +6,7 @@ listen to, keep and study from, and gives researchers and investigators a carefu
 It runs in **Firefox** and in **Chrome, Edge, Brave** and other Chromium browsers, on **Windows, macOS and Linux**.
 There is no account, no cloud service and no tracking: everything happens in your browser.
 
-> **Status:** version 1.10.0. PageMate is not in any browser's add-on store yet, so you install it from a download
+> **Status:** version 1.11.0. PageMate is not in any browser's add-on store yet, so you install it from a download
 > ([steps below](#install)). It is covered by automated tests and has had limited real-world use, so if something
 > looks odd, please [tell us](https://github.com/boxkutter/page-mate/issues).
 
@@ -121,6 +121,8 @@ Then choose the language to **translate into** (English by default). To use it:
 - **Read a foreign page in English:** tick *When I read a page aloud that isn't in this language, translate it first*. PageMate checks the page's
   language and, if it differs, translates the text before sending it to your Kokoro server, so an English voice never reads foreign text.
   The page itself isn't changed.
+- **A whole site, automatically:** right-click → **Always translate this site**. Every page you open there is translated as it loads (pages already in
+  your language are left alone). The browser asks permission for that one site. Choose it again, or remove the site in Settings, to stop.
 - **A shortcut:** give *Translate the selection, or this page* a key on your browser's shortcuts page.
 
 ## Everyday use
@@ -134,7 +136,7 @@ Then choose the language to **translate into** (English by default). To use it:
 | Save a page as PDF / Word / Markdown | Toolbox → **Save page**, or <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>. |
 | Download a video, audio or images | Toolbox → **Video** / **Audio** / **Images**, or right-click the video or image itself. |
 | Highlight and annotate | Select text → right-click → **Highlight selection**; toolbox → **Notes** for the sidebar. |
-| Translate | Select text → right-click → **Translate selection**; or right-click the page → **Translate this page** (again to go back). |
+| Translate | Select text → right-click → **Translate selection**; or right-click the page → **Translate this page** (again to go back); or **Always translate this site** to translate each page as you browse. |
 | Look something up | Select an address, IP, email, hash, @handle or coordinates → right-click → **Look up “…”**. |
 | Investigate a page | Toolbox → **Investigate** (emails, phones, domains, IPs, hashes, hidden text, site details). |
 | Screenshot or record | Toolbox → **Screenshot** or **Record screen**. |

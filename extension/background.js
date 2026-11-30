@@ -220,6 +220,8 @@ chrome.runtime.onInstalled.addListener(details => {
     chrome.contextMenus.create({ id: 'kt-selection', title: 'Translate selection', contexts: ['selection'] });
     chrome.contextMenus.create({ id: 'kt-page', title: 'Translate this page', contexts: ['page'] });
     chrome.contextMenus.create({ id: 'kt-action-page', title: 'Translate this page', contexts: ['action'] });
+    chrome.contextMenus.create({ id: 'kt-site', title: KT_SITE_ON_TITLE, contexts: ['page'] });
+    chrome.contextMenus.create({ id: 'kt-action-site', title: KT_SITE_ON_TITLE, contexts: ['action'] });
 
     chrome.contextMenus.create({ id: 'kn-highlight', title: 'Highlight selection (Notes)', contexts: ['selection'] });
     chrome.contextMenus.create({ id: 'kn-note', title: 'Highlight and add a note…', contexts: ['selection'] });
@@ -269,6 +271,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   switch (info.menuItemId) {
     case 'kt-selection': translateCommand(tab, { type: 'kt-selection', text: info.selectionText || '' }); return;
     case 'kt-page': case 'kt-action-page': translateCommand(tab, { type: 'kt-page' }); return;
+    case 'kt-site': case 'kt-action-site': ktSiteFromMenu(info, tab); return;
     case 'kn-highlight': notesCommand(tab, { type: 'kn-highlight', color: 'yellow' }); return;
     case 'kn-note': notesCommand(tab, { type: 'kn-highlight', color: 'yellow', withNote: true }); return;
     case 'kn-open': case 'kn-action-open': notesCommand(tab, { type: 'kn-open' }); return;
@@ -399,6 +402,93 @@ async function translateCommand(tab, msg) {
     if (r) return;
     await new Promise(res => setTimeout(res, 120));
   }
+}
+
+// ---- "Always translate this site": pages of the sites on this list are translated as they load.
+// The list is kept in this browser only. Each site needs the browser's permission for that one site; a tiny script (translate-boot.js)
+// is registered for just those sites and asks the extension to translate the page once it has loaded.
+const KT_SITE_ON_TITLE = 'Always translate this site';
+const KT_SITE_OFF_TITLE = 'Stop translating this site automatically';
+let ktSiteList = [];                                     // [{ host, own }]  own: PageMate asked for the permission (so it gives it back)
+const ktSitesReady = chrome.storage.local.get({ translateSites: [] }).then(r => { ktSiteList = Array.isArray(r.translateSites) ? r.translateSites : []; }).catch(() => {});
+const ktSiteEntry = url => ktSiteList.find(e => KTranslate.onSite(e.host, url));
+
+let ktBootChain = Promise.resolve();
+function syncTranslateBoot() {
+  const run = async () => {
+    try {
+      const { translateSites } = await chrome.storage.local.get({ translateSites: [] });
+      const patterns = [];
+      for (const e of Array.isArray(translateSites) ? translateSites : []) {
+        const p = KTranslate.sitePattern(e && e.host);
+        if (p && await chrome.permissions.contains({ origins: [p] }).catch(() => false)) patterns.push(p);
+      }
+      const reg = await chrome.scripting.getRegisteredContentScripts({ ids: ['kt-boot'] });
+      if (reg.length && JSON.stringify([...reg[0].matches].sort()) === JSON.stringify([...patterns].sort())) return;
+      if (reg.length) await chrome.scripting.unregisterContentScripts({ ids: ['kt-boot'] });
+      if (patterns.length) await chrome.scripting.registerContentScripts([{ id: 'kt-boot', matches: patterns, js: ['translate-boot.js'], runAt: 'document_idle', persistAcrossSessions: true }]);
+    } catch (e) {
+      console.warn('PageMate translation boot:', e.message);
+    }
+  };
+  ktBootChain = ktBootChain.then(run, run);
+  return ktBootChain;
+}
+syncTranslateBoot();
+chrome.permissions.onAdded.addListener(syncTranslateBoot);
+chrome.permissions.onRemoved.addListener(syncTranslateBoot);
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local' || !changes.translateSites) return;
+  ktSiteList = Array.isArray(changes.translateSites.newValue) ? changes.translateSites.newValue : [];
+  syncTranslateBoot();
+  chrome.tabs.query({ active: true, currentWindow: true }).then(t => ktShowSiteState(t[0])).catch(() => {});
+});
+
+// The menu entry says what it will do on the page you are looking at (it can only tell on sites it already has access to).
+function ktShowSiteState(tab) {
+  const title = tab && tab.url && ktSiteEntry(tab.url) ? KT_SITE_OFF_TITLE : KT_SITE_ON_TITLE;
+  for (const id of ['kt-site', 'kt-action-site']) chrome.contextMenus.update(id, { title }, () => void chrome.runtime.lastError);
+}
+chrome.tabs.onActivated.addListener(({ tabId }) => { chrome.tabs.get(tabId).then(ktShowSiteState).catch(() => {}); });
+chrome.tabs.onUpdated.addListener((tabId, info, tab) => { if (tab && tab.active && (info.url || info.status === 'complete')) ktShowSiteState(tab); });
+
+async function ktSaveSites() { await chrome.storage.local.set({ translateSites: ktSiteList }); }
+
+// Turn the site of this address on or off. -> { ok, on, host } or { ok:false, error }.
+// Asking for the permission must happen straight away (it needs the click that led here), so nothing slow comes before it.
+async function ktSiteSet(url, on) {
+  const host = KTranslate.siteHost(url);
+  if (!host) return { ok: false, error: 'Translating a whole site only works on ordinary web pages.' };
+  const pattern = KTranslate.sitePattern(host);
+  if (on) {
+    const had = chrome.permissions.contains({ origins: [pattern] }).catch(() => false);
+    let granted = false;
+    try { granted = await chrome.permissions.request({ origins: [pattern] }); } catch (e) { return { ok: false, host, error: e.message }; }
+    if (!granted) return { ok: false, host, error: 'Without permission for ' + host + ' PageMate can’t translate its pages as they open.' };
+    await ktSitesReady;
+    if (!ktSiteList.some(e => e.host === host)) ktSiteList = [...ktSiteList, { host, own: !(await had) }];
+    await ktSaveSites();
+    await syncTranslateBoot();
+    return { ok: true, on: true, host };
+  }
+  await ktSitesReady;
+  const mine = ktSiteList.filter(e => e.host === host || KTranslate.onSite(e.host, url));
+  ktSiteList = ktSiteList.filter(e => !mine.includes(e));
+  await ktSaveSites();
+  for (const e of mine) if (e.own) await chrome.permissions.remove({ origins: [KTranslate.sitePattern(e.host)] }).catch(() => {});
+  await syncTranslateBoot();
+  return { ok: true, on: false, host: (mine[0] && mine[0].host) || host };
+}
+
+async function ktSiteFromMenu(info, tab) {
+  await ktSitesReady;
+  const url = info.pageUrl || (tab && tab.url) || '';
+  const turnOn = !ktSiteEntry(url);
+  const r = await ktSiteSet(url, turnOn);          // (first thing: the permission prompt needs the click)
+  if (!(await ensureTranslate(tab.id))) return;
+  if (!r.ok) { await toTab(tab.id, { type: 'kt-note', text: r.error, err: true }); return; }
+  if (r.on) await toTab(tab.id, { type: 'kt-page', auto: true });
+  else await toTab(tab.id, { type: 'kt-note', text: 'PageMate will no longer translate ' + r.host + ' automatically.' });
 }
 
 async function ktConfig() {
@@ -669,6 +759,21 @@ async function handleMessage(msg, sender) {
       } catch (e) {
         return { ok: false, error: KTranslate.errorMessage(e, cfg) };
       }
+    }
+
+    case 'kt-boot': {
+      // A page of a site on the "always translate" list has loaded.
+      if (tabId == null || sender.frameId) return;
+      await ktSitesReady;
+      if (!ktSiteEntry(sender.url || (sender.tab && sender.tab.url))) return;
+      translateCommand(sender.tab, { type: 'kt-page', auto: true });
+      return;
+    }
+
+    case 'kt-site-remove': {
+      // From the settings page.
+      if (!sender.url || !sender.url.startsWith(chrome.runtime.getURL(''))) return { ok: false };
+      return ktSiteSet('https://' + String(msg.host || '').replace(/[^a-z0-9.-]/gi, ''), false);
     }
 
     case 'kn-boot':

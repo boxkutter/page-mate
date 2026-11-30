@@ -146,6 +146,12 @@ const IDLE_MS = 12000;   // Firefox's real limit is 30s; shortened so the test c
       check('…and the banner says what it did (the language was found without help from the translator)', /Translated from Spanish to English/.test(banner || ''), banner);
       const det = await ext0.evaluate(() => chrome.extension.getBackgroundPage().ktDetect('Esta es una página de prueba para ver si se detecta el idioma correctamente en el navegador.', ''));
       check('the browser\'s own language detector answers in Firefox', /^es/.test(det), det);
+      // "Always translate this site": the next page of the site is translated by itself (a registered script in Firefox too)
+      const siteOn = await ext0.evaluate(async u => { const bg = chrome.extension.getBackgroundPage(); bg.chrome.permissions.request = async () => true; return bg.ktSiteSet(u, true); }, esBase + '/');
+      await trPage.goto(esBase + '/two');
+      const auto = await waitFor(() => trPage.evaluate(() => document.querySelector('h1').textContent === 'Welcome to the class'), 15000);
+      check('Always translate this site works in Firefox: the next page is translated with no click', siteOn.ok && !!auto, JSON.stringify(siteOn) + ' ' + await trPage.evaluate(() => document.querySelector('h1').textContent));
+      await ext0.evaluate(u => chrome.extension.getBackgroundPage().ktSiteSet(u, false), esBase + '/');
       await trPage.close();
       tr.close(); es.close();
     }
