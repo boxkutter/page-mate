@@ -1,6 +1,6 @@
 // Chromium runs this file as a service worker and loads its helpers here. Firefox runs it as an event page and loads the
 // same files, in the same order, from the manifest's background.scripts (scripts/build.js reads this line to write that list).
-if (typeof importScripts === 'function') importScripts('common.js', 'translate-core.js', 'osint-core.js', 'shot-core.js', 'shot-store.js', 'notes-core.js', 'shot-notes.js');
+if (typeof importScripts === 'function') importScripts('common.js', 'translate-core.js', 'translate-store.js', 'osint-core.js', 'shot-core.js', 'shot-store.js', 'notes-core.js', 'shot-notes.js');
 
 // ---------- persistent state ----------
 // MV3 service workers are shut down after ~30s idle, so anything we need
@@ -510,10 +510,13 @@ async function ktSiteFromMenu(info, tab) {
   else await toTab(tab.id, { type: 'kt-note', text: 'PageMate will no longer translate ' + r.host + ' automatically.' });
 }
 
+KTranslate.setStore(KTStore);
+
 async function ktConfig() {
   const s = await getSettings();
   const { translateKey } = await chrome.storage.local.get({ translateKey: '' });
-  return { provider: s.translateProvider === 'google' ? 'google' : 'libretranslate', url: s.translateUrl, key: translateKey, target: s.translateTo || 'en' };
+  const parallel = Math.max(1, Math.min(8, Math.round(Number(s.translateParallel)) || 3));
+  return { provider: s.translateProvider === 'google' ? 'google' : 'libretranslate', url: s.translateUrl, key: translateKey, target: s.translateTo || 'en', parallel, cache: s.translateCache !== false };
 }
 
 // null when translation can be used; otherwise what to tell the person.
@@ -762,7 +765,7 @@ async function handleMessage(msg, sender) {
       const problem = await ktSetup(cfg);
       if (problem) return { ok: false, setup: true, error: problem };
       const lang = await ktDetect(msg.sample, msg.htmlLang);
-      return { ok: true, lang, langName: KTranslate.langName(lang), same: KTranslate.sameLang(lang, cfg.target), targetName: KTranslate.langName(cfg.target) };
+      return { ok: true, lang, langName: KTranslate.langName(lang), same: KTranslate.sameLang(lang, cfg.target), targetName: KTranslate.langName(cfg.target), parallel: cfg.parallel };
     }
 
     case 'kt-translate': {
@@ -775,7 +778,7 @@ async function handleMessage(msg, sender) {
       const texts = (Array.isArray(msg.texts) ? msg.texts : []).slice(0, 200).map(t => String(t).slice(0, 5000));
       if (!texts.length) return { ok: true, texts: [], detected: '' };
       try {
-        const r = await KTranslate.translate(cfg, texts);
+        const r = await KTranslate.translate(cfg, texts, { persist: cfg.cache && !(sender.tab && sender.tab.incognito) });   // (nothing is saved from private windows)
         const detected = r.detected || source;
         return { ok: true, texts: r.texts, detected, detectedName: KTranslate.langName(detected), same: KTranslate.sameLang(detected, cfg.target), targetName: KTranslate.langName(cfg.target) };
       } catch (e) {
@@ -790,6 +793,17 @@ async function handleMessage(msg, sender) {
       if (!ktSiteEntry(sender.url || (sender.tab && sender.tab.url))) return;
       translateCommand(sender.tab, { type: 'kt-page', auto: true });
       return;
+    }
+
+    case 'kt-cache-info': {
+      if (!sender.url || !sender.url.startsWith(chrome.runtime.getURL(''))) return { ok: false };
+      return { ok: true, count: await KTranslate.storedCount() };
+    }
+
+    case 'kt-cache-clear': {
+      if (!sender.url || !sender.url.startsWith(chrome.runtime.getURL(''))) return { ok: false };
+      await KTranslate.clearAll().catch(() => {});
+      return { ok: true };
     }
 
     case 'kt-site-add': {

@@ -77,6 +77,11 @@ Pick the language to **translate into** (English unless you change it). PageMate
 **Speed.** LibreTranslate runs on your CPU unless you give it a graphics card, so a long page can take a while. PageMate already tells it which language
 the page is in (so it doesn't detect it for every piece of text). The biggest gain is an NVIDIA GPU: run the `libretranslate/libretranslate:latest-cuda`
 image with GPU access (with Docker, `--gpus all`). Loading only the languages you need (`--load-only es,en`) also helps.
+PageMate itself helps in three ways. A long page is translated **as you scroll**: the part on and near the screen first, the rest when you get to it,
+so you only wait for what you read (very short remainders are just done straight away). Translations are **saved on this device**, so a page or a site
+you come back to (its menus and footers repeat on every page) translates at once; this is on by default and can be switched off or cleared in Settings →
+*7. Translation* (it keeps only the translated text, never the original or page addresses, and nothing from private windows). And **Requests at once**
+(default 3) in the same section sets how many pieces go to the translator together: a server with a GPU or many cores is often quicker at 6 to 8.
 
 **Translate selected text.** Select it, right-click, **Translate selection** (or use the shortcut). A card appears next to the text:
 *Spanish → English*, the translation, and **Copy**, **Read aloud** (speaks the translation with your Kokoro voice) and **Close**. Esc also closes it.
@@ -104,7 +109,7 @@ selection aloud, PageMate checks its language (the browser's own offline detecto
 translated before it goes to the Kokoro server, so an English voice speaks English. The page itself is unchanged and the highlight still follows the
 original paragraphs; the player's footer says *Reading a translation from Spanish*. If the translator can't be reached, nothing is spoken (rather
 than reading foreign text in the wrong voice) and the player says why. The whole page is translated before reading starts, so a long page takes a
-moment (longer on a slow translator); translations are remembered in memory, so reading it again is quick. Keep the target language on English unless
+moment (longer on a slow translator); translations are remembered (see *Speed*), so reading it again is quick. Keep the target language on English unless
 your Kokoro voice speaks another language.
 
 **Good to know.** Machine translation can be wrong: check anything important. Short fragments (single buttons, menu items) are translated without

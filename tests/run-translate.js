@@ -32,6 +32,7 @@ const ES = `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Cl
 <p id="keep" class="notranslate">Mantener este texto</p>
 <pre id="code"><code>const saludo = "hola";</code></pre>
 <button id="btn">Enviar</button></main></body></html>`;
+const LONG = `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Larga</title><style>p{min-height:700px;margin:0}</style></head><body><main><h1>Bienvenidos a la clase</h1>${Array.from({ length: 60 }, (_, i) => `<p id="q${i}">Párrafo número ${i} de una página muy larga que habla de la armonía modal en la música.</p>`).join('')}</main></body></html>`;
 const EN = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Class</title></head><body><main><h1>Welcome to the class</h1>
 <p>This is an English page with enough words on it to be clearly recognised as English by the browser's language detector.</p>
 <p>It talks about modal harmony and the way composers borrow chords from the parallel minor key in their songs and pieces.</p>
@@ -78,7 +79,7 @@ const EN = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Cl
       else { res.statusCode = 404; res.end(); }
     });
   });
-  const web = http.createServer((req, res) => { res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end(req.url.split('?')[0] === '/en' ? EN : ES); });
+  const web = http.createServer((req, res) => { res.setHeader('Content-Type', 'text/html; charset=utf-8'); const p = req.url.split('?')[0]; res.end(p === '/en' ? EN : p === '/long' ? LONG : ES); });
   for (const s of [trServer, kokoro, web]) await new Promise(r => s.listen(0, '127.0.0.1', r));
   const url = s => 'http://127.0.0.1:' + s.address().port;
 
@@ -89,7 +90,7 @@ const EN = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Cl
   const X = `chrome-extension://${extId}/`;
   const errors = [];
   const set = o => worker.evaluate(o => chrome.storage.sync.set(o), o);
-  const configure = (extra = {}) => set({ translateProvider: 'libretranslate', translateUrl: url(trServer), translateTo: 'en', translateRead: false, serverUrl: url(kokoro), ...extra });
+  const configure = (extra = {}) => set({ translateProvider: 'libretranslate', translateUrl: url(trServer), translateTo: 'en', translateRead: false, translateCache: false, translateParallel: 3, serverUrl: url(kokoro), ...extra });
 
   const open = async (p, lang) => {
     const page = await browser.newPage();
@@ -253,6 +254,86 @@ const EN = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Cl
     translatorUp = true;
     await worker.evaluate(() => stopSession({ notifyTab: true }));
     await page.close();
+  }
+
+  // ================= a long page: only what is near the screen is translated, the rest as it is scrolled to =================
+  {
+    const { page, tab } = await open('/long');
+    const before = seen.translate.length;
+    await kt(tab, { type: 'kt-page' });
+    const u = await waitFor(async () => { const x = await ui(page); return x && /Translated from Spanish/.test(x.text) ? x : null; }, 15000);
+    const sentTexts = () => seen.translate.slice(before).reduce((n, j) => n + j.q.length, 0);
+    const isEn = id => page.$eval(id, e => e.textContent.startsWith('EN?('));
+    check('a long page: the part near the screen is translated and the banner says so', !!u && (await isEn('#q0')) && (await isEn('#q1')), u && u.text);
+    check('…but the far end is not translated yet, and not even sent to the translator', !(await isEn('#q50')) && !(await isEn('#q30')) && sentTexts() < 20, 'texts sent: ' + sentTexts());
+    await page.evaluate(() => window.scrollTo(0, 700 * 50 + 30));
+    const got = await waitFor(() => isEn('#q50'), 8000);
+    check('scrolling there translates it as it comes near', !!got && (await isEn('#q51')));
+    check('…and what is still far away stays untouched', !(await isEn('#q25')) && sentTexts() < 40, 'texts sent: ' + sentTexts());
+    await clickUi(page, 'Show original');
+    check('Show original puts everything back, near or far', !(await isEn('#q0')) && !(await isEn('#q50')));
+    await clickUi(page, 'Show translation');
+    const again = await waitFor(() => isEn('#q50'), 8000);
+    check('Show translation brings back what was translated, and again leaves the far end for later', !!again && (await isEn('#q0')) && !(await isEn('#q25')));
+    await page.evaluate(() => window.scrollTo(0, 700 * 25));
+    check('…which is translated when scrolled to', !!(await waitFor(() => isEn('#q25'), 8000)));
+    await page.close();
+  }
+
+  // ================= translations kept on this device =================
+  {
+    await set({ translateCache: true });
+    await worker.evaluate(() => KTranslate.clearAll());
+    const a = await open('/es');
+    await kt(a.tab, { type: 'kt-page' });
+    await waitFor(async () => { const x = await ui(a.page); return x && /Translated from/.test(x.text) ? x : null; }, 15000);
+    const first = seen.translate.length;
+    const count = await worker.evaluate(() => KTranslate.storedCount());
+    check('translating a page saves the translations on this device', first > 0 && count >= 6, 'requests ' + first + ', saved ' + count);
+    const rows = await worker.evaluate(() => new Promise((res, rej) => { const r = indexedDB.open('pagemate-translations'); r.onsuccess = () => { const q = r.result.transaction('tr').objectStore('tr').getAll(); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }; r.onerror = () => rej(r.error); }));
+    const dump = JSON.stringify(rows);
+    check('only the translation is kept: the key is a fingerprint, with none of the original Spanish or any address', rows.length === count && rows.every(x => /^[0-9a-f]{32}$/.test(x.k)) && dump.includes('Modal harmony') && !/\barmon|127\.0\.0\.1|Bienvenidos/.test(dump));
+    await a.page.close();
+
+    await worker.evaluate(() => KTranslate.clearCache());   // as if the browser had stopped the background in the meantime
+    const b = await open('/es');
+    await kt(b.tab, { type: 'kt-page' });
+    const hit = await waitFor(async () => (await txt(b.page, '#p2')).startsWith('Modal harmony') ? true : null, 15000);
+    check('coming back to the page: translated at once from the saved ones, with no new request to the translator', !!hit && seen.translate.length === first, 'requests ' + seen.translate.length + ' vs ' + first);
+    await b.page.close();
+
+    // switched off: nothing is read or kept
+    await set({ translateCache: false });
+    await worker.evaluate(() => KTranslate.clearAll());
+    await worker.evaluate(() => KTranslate.clearCache());
+    const c = await open('/es');
+    await kt(c.tab, { type: 'kt-page' });
+    await waitFor(async () => (await txt(c.page, '#p2')).startsWith('Modal harmony') ? true : null, 15000);
+    check('with the option off, translations are not kept', seen.translate.length > first && (await worker.evaluate(() => KTranslate.storedCount())) === 0);
+    await c.page.close();
+
+    // Settings: the count, the clear button, requests at once
+    await set({ translateCache: true });
+    await worker.evaluate(() => KTranslate.clearCache());
+    const d = await open('/es');
+    await kt(d.tab, { type: 'kt-page' });
+    await waitFor(async () => (await worker.evaluate(() => KTranslate.storedCount())) > 0 ? true : null, 15000);
+    await d.page.close();
+    const o = await browser.newPage();
+    o.on('pageerror', e => errors.push(e.message));
+    await o.goto(X + 'options.html#translation');
+    const shown = await waitFor(() => o.$eval('#trCacheCount', e => /saved/.test(e.textContent) ? e.textContent : ''), 6000);
+    check('Settings shows how many translations are saved', /\d+ saved/.test(shown || ''), shown);
+    await o.click('#trCacheClear');
+    const cleared = await waitFor(() => o.$eval('#trCacheCount', e => /Nothing saved/.test(e.textContent)), 6000);
+    check('“Clear saved translations” empties them', !!cleared && (await worker.evaluate(() => KTranslate.storedCount())) === 0);
+    check('the option is shown as set (on)', await o.$eval('#trCache', e => e.checked));
+    await o.select('#trParallel', '6');
+    await o.click('#trCache');
+    const cfgNow = await waitFor(async () => { const c = await worker.evaluate(() => ktConfig()); return c.parallel === 6 && c.cache === false ? c : null; }, 5000);
+    check('“Requests at once” and the remember option are saved and used', !!cfgNow, JSON.stringify(cfgNow));
+    await o.close();
+    await set({ translateCache: false, translateParallel: 3 });
   }
 
   // ================= a whole site, as you browse =================

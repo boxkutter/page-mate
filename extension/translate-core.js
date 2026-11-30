@@ -21,7 +21,9 @@
   const GOOGLE_URL = 'https://translate.googleapis.com/translate_a/single';
   const TIMEOUT_MS = 60000;
   const CACHE_MAX = 4000;
-  const cache = new Map();   // remembered translations, in memory only (gone when the browser stops the extension's background)
+  const cache = new Map();   // remembered translations, in memory (gone when the browser stops the extension's background)
+  let store = null;          // optionally also kept on this device: { getMany(keys) -> Map, putMany([[key, value]]), count(), clear() }
+  const setStore = s => { store = s || null; };
 
   // ---------- languages ----------
 
@@ -197,14 +199,33 @@
       where.get(t).push(i);
     });
     let detected = '';
+    const saving = !!store && opts.persist !== false;
+    if (saving && need.length) {                                   // what was translated on an earlier visit
+      let got = null;
+      try { got = await store.getMany(need.map(t => keyOf(cfg, target, t))); } catch (_) {}
+      if (got && got.size) {
+        for (let n = need.length - 1; n >= 0; n--) {
+          const k = keyOf(cfg, target, need[n]);
+          if (!got.has(k)) continue;
+          const v = got.get(k);
+          remember(k, v);
+          for (const i of where.get(need[n])) out[i] = v;
+          need.splice(n, 1);
+        }
+      }
+    }
     if (need.length) {
       const r = await fetchBatch(cfg, need, target, f, opts.signal);
+      const fresh = [];
       need.forEach((t, j) => {
         const v = r.texts[j] || t;
-        remember(keyOf(cfg, target, t), v);
+        const k = keyOf(cfg, target, t);
+        remember(k, v);
+        fresh.push([k, v]);
         for (const i of where.get(t)) out[i] = v;
       });
       detected = r.detected;
+      if (saving) { try { await store.putMany(fresh); } catch (_) {} }
     }
     return { texts: out, detected };
   }
@@ -233,7 +254,9 @@
     return e.message || String(e);
   }
 
-  const api = { LANGS, GOOGLE_ORIGIN, sourceFor, siteHost, sitePattern, onSite, normLang, sameLang, langName, hasLetters, apiBase, origin, translate, test, errorMessage, clearCache: () => cache.clear() };
+  const clearAll = async () => { cache.clear(); if (store) await store.clear(); };
+  const storedCount = async () => { try { return store ? await store.count() : 0; } catch (_) { return 0; } };
+  const api = { setStore, clearAll, storedCount, LANGS, GOOGLE_ORIGIN, sourceFor, siteHost, sitePattern, onSite, normLang, sameLang, langName, hasLetters, apiBase, origin, translate, test, errorMessage, clearCache: () => cache.clear() };
   root.KTranslate = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof self !== 'undefined' ? self : globalThis);

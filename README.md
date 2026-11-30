@@ -6,7 +6,7 @@ listen to, keep and study from, and gives researchers and investigators a carefu
 It runs in **Firefox** and in **Chrome, Edge, Brave** and other Chromium browsers, on **Windows, macOS and Linux**.
 There is no account, no cloud service and no tracking: everything happens in your browser.
 
-> **Status:** version 1.11.2. PageMate is not in any browser's add-on store yet, so you install it from a download
+> **Status:** version 1.12.0. PageMate is not in any browser's add-on store yet, so you install it from a download
 > ([steps below](#install)). It is covered by automated tests and has had limited real-world use, so if something
 > looks odd, please [tell us](https://github.com/boxkutter/page-mate/issues).
 
@@ -123,6 +123,8 @@ Then choose the language to **translate into** (English by default). To use it:
   The page itself isn't changed.
 - **A whole site, automatically:** right-click → **Always translate this site**. Every page you open there is translated as it loads (pages already in
   your language are left alone). The browser asks permission for that one site. Choose it again, or remove the site in Settings, to stop.
+- **Fast on long pages:** the part near the screen is translated first and the rest as you scroll; translations are saved on this device so revisits are
+  instant (switch off or clear in Settings), and *Requests at once* can be raised for a fast server.
 - **A shortcut:** give *Translate the selection, or this page* a key on your browser's shortcuts page.
 
 ## Everyday use

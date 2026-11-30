@@ -2,6 +2,15 @@
 
 All notable changes to PageMate. (Versions before the rename were called "Kokoro Page Reader".)
 
+## 1.12.0
+- Faster on long pages: **translating a page now works on what is near the screen** (about a screenful either side) and translates the rest as you scroll
+  towards it, instead of the whole page up front. Short remainders are just translated straight away. *Show original* / *Show translation* work as before.
+- **Translations are saved on this device** (IndexedDB), so a page or site you come back to translates at once, with no new request to the translator.
+  This matters most with *Always translate this site*, whose menus and footers repeat on every page. Only the translated text is kept, under a one-way
+  fingerprint of the original (not the original text, not page addresses); nothing is saved from private windows. Settings → *7. Translation* has an
+  on/off tick, a count, and **Clear saved translations**. (Before this, translations lived in memory only.)
+- New setting **Requests at once** (1 to 8, default 3): how many pieces of a page go to the translator together. Raise it for a server with a GPU.
+
 ## 1.11.2
 - Faster with LibreTranslate: translating a page (or reading one translated) now tells the server which language the page is in, which PageMate already
   works out in the browser, instead of `auto`. The server no longer has to detect the language of every piece of text. If a server doesn't take that

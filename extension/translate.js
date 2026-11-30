@@ -105,6 +105,7 @@
   let runToken = 0;
   let cancelled = false;
   let names = { from: '', to: '' };
+  let reqParallel = 0;            // requests at once, from the settings (0: the default)
   let srcLang = '';               // the page's language (a code), once found, so the translator needn't guess for every piece of text
   let observer = null, flushTimer = null, later = 0;
   const pending = new Set();
@@ -126,16 +127,66 @@
     return out;
   }
 
-  // What is on screen first, so the page changes where the person is looking while the rest follows.
-  function visibleFirst(nodes) {
+  // What is on screen (and about a screenful either side of it) is translated now; the rest only when it is scrolled towards, so a long
+  // page costs what you actually read of it. A small remainder is just translated now, so there is nothing to wait for on short pages.
+  const EAGER_CHARS = 4000;
+  function partition(nodes) {
     const vh = window.innerHeight;
     const near = [], far = [];
+    let farChars = 0;
     for (const n of nodes) {
       let r;
       try { r = n.parentElement.getBoundingClientRect(); } catch (_) { r = null; }
-      (r && r.width > 0 && r.bottom > -200 && r.top < vh + 200 ? near : far).push(n);
+      if (r && r.width > 0 && r.bottom > -vh && r.top < vh * 2) near.push(n);
+      else { far.push(n); farChars += n.data.length; }
     }
-    return near.concat(far);
+    if (farChars < EAGER_CHARS) near.push(...far.splice(0));
+    return { near, far };
+  }
+
+  const lazy = new Map();         // element -> the text nodes in it waiting until it is scrolled near
+  const ready = new Set();        // text nodes whose element has come near
+  let seen = null, lazyTimer = null;
+  function deferNodes(nodes) {
+    if (!seen) seen = new IntersectionObserver(onSeen, { rootMargin: Math.max(400, window.innerHeight) + 'px 0px' });
+    for (const n of nodes) {
+      const el = n.parentElement;
+      if (!el) continue;
+      let list = lazy.get(el);
+      if (!list) { list = []; lazy.set(el, list); seen.observe(el); }
+      list.push(n);
+    }
+  }
+  function onSeen(entries) {
+    for (const e of entries) {
+      if (!e.isIntersecting) continue;
+      const list = lazy.get(e.target);
+      lazy.delete(e.target);
+      seen.unobserve(e.target);
+      if (list) for (const n of list) ready.add(n);
+    }
+    if (ready.size) { clearTimeout(lazyTimer); lazyTimer = setTimeout(flushReady, 150); }
+  }
+  async function flushReady() {
+    if (dead) return;
+    if (phase === 'working') { lazyTimer = setTimeout(flushReady, 250); return; }   // the first screenful is still being done
+    const nodes = [...ready].filter(n => n.isConnected && !records.has(n) && hasLetters(n.data));
+    ready.clear();
+    if (!nodes.length || phase !== 'on' || showing !== 'translated') return;       // (showing the original: they're found again on "Show translation")
+    await translateNodes(nodes, runToken, null);
+  }
+  function dropLazy() {
+    if (seen) seen.disconnect();
+    seen = null;
+    lazy.clear(); ready.clear();
+    clearTimeout(lazyTimer);
+  }
+  // Translates what is near the screen now and leaves the rest for when it is scrolled to. -> the result of the part done now
+  async function translateSome(nodes, token, onProgress) {
+    const { near, far } = partition(nodes);
+    if (far.length) deferNodes(far);
+    if (!near.length) return { ok: true, texts: [], detectedName: '' };
+    return translateNodes(near, token, onProgress);
   }
 
   function show(rec, node, which) {
@@ -156,6 +207,7 @@
     });
     return KTClient.translate(items.map(i => i.core), {
       source: srcLang,
+      parallel: reqParallel,
       isCancelled: () => cancelled || token !== runToken || dead,
       onProgress,
       onItem: (i, t) => {
@@ -208,12 +260,13 @@
     if (!chk || !chk.ok) { phase = 'idle'; banner((chk && chk.error) || 'Couldn’t translate this page.', { err: true, buttons: errorButtons(chk) }); return; }
     names = { from: chk.langName || '', to: chk.targetName || '' };
     srcLang = chk.lang || '';
+    reqParallel = chk.parallel || 0;
     if (chk.same) { phase = 'idle'; if (!auto) banner('This page already looks like ' + (names.to || 'your language') + '.', { autoHide: 4000 }); return; }
-    const nodes = visibleFirst(textNodesIn(document.body));
+    const nodes = textNodesIn(document.body);
     if (!nodes.length) { phase = 'idle'; if (!auto) banner('Found no text to translate here.', { autoHide: 4000 }); return; }
     if (auto) banner('Translating…', { busy: true, buttons: [btn('Stop', () => { cancelled = true; }, 'ghost')] });
     showing = 'translated';
-    const r = await translateNodes(nodes, token, p => { if (token === runToken && panel) banner('Translating… ' + Math.round(p * 100) + '%', { busy: true, buttons: [btn('Stop', () => { cancelled = true; }, 'ghost')] }); });
+    const r = await translateSome(nodes, token, p => { if (token === runToken && panel) banner('Translating… ' + Math.round(p * 100) + '%', { busy: true, buttons: [btn('Stop', () => { cancelled = true; }, 'ghost')] }); });
     if (token !== runToken || dead) return;
     phase = 'on';
     if (r.ok) {
@@ -247,13 +300,13 @@
   async function flushLater(all) {
     if (phase !== 'on' || showing !== 'translated' || dead) { pending.clear(); return; }
     let nodes = [];
-    if (all) nodes = textNodesIn(document.body);
+    if (all) { dropLazy(); nodes = textNodesIn(document.body); }
     else { for (const p of pending) if (p.isConnected) nodes.push(...textNodesIn(p)); }
     pending.clear();
-    nodes = [...new Set(nodes)].slice(0, Math.max(0, MAX_LATER - later));
+    nodes = [...new Set(nodes)];
+    if (!all) { nodes = nodes.slice(0, Math.max(0, MAX_LATER - later)); later += nodes.length; }
     if (!nodes.length) return;
-    later += nodes.length;
-    await translateNodes(nodes, runToken, null);
+    await translateSome(nodes, runToken, null);
   }
 
   // ---------- translating a selection ----------
@@ -346,6 +399,7 @@
     dead = true;
     runToken++; cardToken++;
     if (observer) observer.disconnect();
+    dropLazy();
     clearTimeout(flushTimer); clearTimeout(noteTimer);
     for (const fn of cleanups.splice(0)) { try { fn(); } catch (_) {} }
     try { chrome.runtime.onMessage.removeListener(onMessage); } catch (_) {}

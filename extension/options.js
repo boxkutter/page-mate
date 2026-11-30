@@ -232,6 +232,7 @@ $('customServices').addEventListener('input', () => {
 
 // ---------- translation ----------
 
+const trParallel = $('trParallel'), trCache = $('trCache');
 const trProvider = $('trProvider'), trUrl = $('trUrl'), trKey = $('trKey'), trTo = $('trTo'), trRead = $('trRead'), trStatus = $('trStatus');
 for (const [code, name] of KTranslate.LANGS) trTo.append(new Option(name, code));
 
@@ -252,6 +253,13 @@ trUrl.addEventListener('change', () => { trSave(); status(trStatus, ''); trShowA
 trKey.addEventListener('change', () => chrome.storage.local.set({ translateKey: trKey.value }));
 trTo.addEventListener('change', trSave);
 trRead.addEventListener('change', () => chrome.storage.sync.set({ translateRead: trRead.checked }));
+trParallel.addEventListener('change', () => chrome.storage.sync.set({ translateParallel: Number(trParallel.value) }));
+trCache.addEventListener('change', () => chrome.storage.sync.set({ translateCache: trCache.checked }));
+async function trShowCache() {
+  const r = await chrome.runtime.sendMessage({ type: 'kt-cache-info' }).catch(() => null);
+  $('trCacheCount').textContent = r && r.ok ? (r.count ? r.count.toLocaleString() + ' saved.' : 'Nothing saved yet.') : '';
+}
+$('trCacheClear').addEventListener('click', async () => { await chrome.runtime.sendMessage({ type: 'kt-cache-clear' }).catch(() => {}); trShowCache(); });
 trUrl.addEventListener('keydown', e => { if (e.key === 'Enter') $('trTest').click(); });
 
 $('trTest').addEventListener('click', async () => {
@@ -332,6 +340,9 @@ chrome.permissions.onRemoved.addListener(trShowAccess);
   trKey.value = (await chrome.storage.local.get({ translateKey: '' })).translateKey;
   trTo.value = [...trTo.options].some(o => o.value === settings.translateTo) ? settings.translateTo : 'en';
   trRead.checked = !!settings.translateRead;
+  trParallel.value = String(Math.max(1, Math.min(8, Math.round(Number(settings.translateParallel)) || 3)));
+  trCache.checked = settings.translateCache !== false;
+  trShowCache();
   trShowProvider();
   trShowAccess();
   renderKey();

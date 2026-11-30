@@ -145,6 +145,50 @@ const rejects = async (p) => { try { await p; return null; } catch (e) { return 
     globalThis.chrome.runtime.sendMessage = async msg => { calls++; return { ok: true, texts: msg.texts, detected: '' }; };
     const stop = await C.translate(many, { isCancelled: () => calls >= 1 });
     check('cancelling stops further requests', stop.ok === false && stop.cancelled === true && calls >= 1 && calls < 3, calls + ' calls');
+
+    // how many requests are in flight at once follows the setting (default 3, never more than 8 or fewer than 1)
+    const peak = async parallel => {
+      let now = 0, max = 0;
+      globalThis.chrome.runtime.sendMessage = async msg => { now++; max = Math.max(max, now); await new Promise(r => setTimeout(r, 15)); now--; return { ok: true, texts: msg.texts, detected: '' }; };
+      const lots = Array.from({ length: 800 }, (_, i) => 'Palabra número ' + i);   // 20 batches
+      await C.translate(lots, parallel === undefined ? {} : { parallel });
+      return max;
+    };
+    const p1 = await peak(1), p6 = await peak(6), pDef = await peak(), p99 = await peak(99), p0 = await peak(0);
+    check('requests at once: 1 means one, 6 means six, nothing set means 3, and it is capped at 8', p1 === 1 && p6 === 6 && pDef === 3 && p99 === 8 && p0 === 3, [p1, p6, pDef, p99, p0].join(','));
+  }
+
+  // ---- saved translations (the store is plugged in; the real one is IndexedDB, tested in the browser)
+  {
+    K.clearCache();
+    const disk = new Map();
+    let reads = 0, writes = 0;
+    K.setStore({ getMany: async keys => { reads++; return new Map(keys.filter(k => disk.has(k)).map(k => [k, disk.get(k)])); }, putMany: async es => { writes++; es.forEach(([k, v]) => disk.set(k, v)); }, count: async () => disk.size, clear: async () => disk.clear() });
+    const cfg = { provider: 'libretranslate', url: 'http://store:1', target: 'en', source: 'es' };
+    const f = fake(({ body }) => ({ json: { translatedText: JSON.parse(body).q.map(t => 'EN:' + t) } }));
+    await K.translate(cfg, ['Hola', 'Adiós'], { fetch: f });
+    check('new translations are saved as they are made', f.calls.length === 1 && disk.size === 2 && writes === 1 && [...disk.values()].sort().join() === 'EN:Adiós,EN:Hola');
+    K.clearCache();   // as if the browser had put the background to sleep
+    const f2 = fake(({ body }) => ({ json: { translatedText: JSON.parse(body).q.map(t => 'EN:' + t) } }));
+    const r = await K.translate(cfg, ['Hola', 'Nuevo', 'Adiós'], { fetch: f2 });
+    check('after that, saved ones are used and only the new text goes to the translator', f2.calls.length === 1 && JSON.parse(f2.calls[0].body).q.join() === 'Nuevo' && r.texts.join('|') === 'EN:Hola|EN:Nuevo|EN:Adiós' && disk.size === 3);
+    K.clearCache();
+    const f3 = fake(({ body }) => ({ json: { translatedText: JSON.parse(body).q.map(t => 'X:' + t) } }));
+    const other = await K.translate({ ...cfg, target: 'de' }, ['Hola'], { fetch: f3 });
+    check('a saved translation is only for the same translator, source and target language', f3.calls.length === 1 && other.texts[0] === 'X:Hola');
+    K.clearCache(); reads = 0; writes = 0;
+    const f4 = fake(({ body }) => ({ json: { translatedText: JSON.parse(body).q.map(t => 'P:' + t) } }));
+    const priv = await K.translate(cfg, ['Hola'], { fetch: f4, persist: false });
+    check('with persist:false (private window, or the setting off) nothing is read or written', priv.texts[0] === 'P:Hola' && f4.calls.length === 1 && reads === 0 && writes === 0);
+    K.setStore({ getMany: async () => { throw new Error('disk full'); }, putMany: async () => { throw new Error('disk full'); }, count: async () => 0, clear: async () => {} });
+    K.clearCache();
+    const f5 = fake(({ body }) => ({ json: { translatedText: JSON.parse(body).q.map(t => 'OK:' + t) } }));
+    const broken = await K.translate(cfg, ['Hola'], { fetch: f5 });
+    check('a broken store never stops translation', broken.texts[0] === 'OK:Hola');
+    K.setStore({ getMany: async keys => new Map(), putMany: async es => { es.forEach(([k, v]) => disk.set(k, v)); }, count: async () => disk.size, clear: async () => disk.clear() });
+    await K.clearAll();
+    check('clearAll empties the saved translations (and the count follows)', disk.size === 0 && (await K.storedCount()) === 0);
+    K.setStore(null);
   }
 
   // ---- telling the translator the language

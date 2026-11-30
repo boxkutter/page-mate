@@ -5,7 +5,7 @@
   const MAX_PIECE = 1800;     // longest single piece sent; longer paragraphs are cut at sentence ends
   const MAX_CHARS = 3000;     // per request
   const MAX_ITEMS = 40;       // per request
-  const PARALLEL = 3;
+  const PARALLEL = 3;         // requests at once, unless the settings say otherwise (opts.parallel, 1 to 8)
   const hasLetters = s => /\p{L}/u.test(s);
 
   // One long paragraph -> pieces no longer than `max`, cut at the end of a sentence or at a space.
@@ -25,7 +25,7 @@
   }
 
   // texts: strings. Strings with no letters in them (numbers, symbols) are handed back as they are.
-  // opts: source: the language the text is in, if known (a code like 'es'); onItem(i, translated) as each string is finished; onProgress(0..1); isCancelled() -> true to stop early.
+  // opts: source: the language the text is in, if known (a code like 'es'); parallel: requests at once; onItem(i, translated) as each string is finished; onProgress(0..1); isCancelled() -> true to stop early.
   // -> { ok, texts, detected, detectedName, targetName, same } or { ok: false, error, setup }
   async function translate(texts, opts = {}) {
     const out = texts.map(t => String(t));
@@ -75,7 +75,8 @@
         if (opts.onProgress) opts.onProgress(Math.min(1, finished / total));
       }
     };
-    await Promise.all(Array.from({ length: Math.min(PARALLEL, batches.length) }, worker));
+    const par = Math.max(1, Math.min(8, Math.round(Number(opts.parallel)) || PARALLEL));
+    await Promise.all(Array.from({ length: Math.min(par, batches.length) }, worker));
     if (failure) return failure;
     return { ok: true, texts: out, detected, detectedName, targetName, same };
   }

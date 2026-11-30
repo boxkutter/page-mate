@@ -188,6 +188,13 @@
       <label for="trTo">Translate into</label>
       <select id="trTo"></select>
     </div>
+    <div class="field">
+      <label for="trParallel">Requests at once</label>
+      <select id="trParallel"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select>
+      <p class="help">How many pieces of a page are sent to the translator at the same time. A server with a graphics card or many cores is usually quicker with 6 to 8; lower it if your server struggles or, with Google, if it starts limiting requests. The default is 3.</p>
+    </div>
+    <label class="check"><input id="trCache" type="checkbox"> Remember translations on this device, so pages and sites I come back to translate at once</label>
+    <p class="help">Only the translated text is kept, in this browser, under a one-way fingerprint of the original: not the original text, and not page addresses. Nothing is kept from private windows. <span id="trCacheCount"></span> <button id="trCacheClear" type="button" class="ghost" style="margin-left:6px">Clear saved translations</button></p>
     <label class="check"><input id="trRead" type="checkbox"> When I read a page aloud that isn’t in this language, translate it first</label>
     <p class="help">PageMate checks the page’s language, and if it differs it translates the text before sending it to your Kokoro server, so an English voice reads English. The page itself is not changed. Long pages take a while to translate before reading starts (a self-hosted translator on a slow computer more so). Keep “Translate into” on English unless your Kokoro voice speaks another language.</p>
     <h3 style="margin:18px 0 4px;font-size:15px">Sites translated automatically</h3>

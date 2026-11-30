@@ -9,8 +9,10 @@ it asks for each permission.
   sync is on, the browser itself may copy them to your other devices; PageMate does not. A translator's **API key** is the exception: it is kept in
   this browser's local storage, so it is never synced.
 - **The sites you chose to translate automatically** (just the site names) are kept in this browser's local storage, never synced.
-- **Translations** are remembered in memory only, while the extension's background is running, so that translating or reading the same text again is
-  quick. They are not written to disk.
+- **Translations** are remembered in memory while the extension's background is running and, unless you turn it off in Settings, **saved in this browser**
+  (IndexedDB) so pages and sites you come back to translate at once. What is saved is the translated text, under a one-way fingerprint of the
+  translator, the languages and the original text: the original text and page addresses are not kept. Nothing is saved from private windows.
+  Settings shows how many are saved and has a button to clear them. They are never synced.
 - **Notes and highlights** are stored **only in this browser** (local storage). Back them up from *All my notes*.
 - **Saving pages, downloads, screenshots, recordings, sealing and investigating** all run inside your browser. Nothing is uploaded.
 - **Screenshots** filed to Notes are kept in this browser; a screenshot in the viewer is deleted when its tab closes.

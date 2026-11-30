@@ -22,7 +22,9 @@ const KR_DEFAULTS = {
   translateProvider: 'libretranslate',   // 'libretranslate' (your own server) | 'google' (online)
   translateUrl: '',
   translateTo: 'en',
-  translateRead: false            // translate a page that isn't in your language before reading it aloud
+  translateRead: false,           // translate a page that isn't in your language before reading it aloud
+  translateCache: true,           // keep translations on this device so revisited pages don't need translating again
+  translateParallel: 3            // how many requests to the translator at once
 };
 // Turns "copy each new screenshot to the clipboard automatically" on or off. Switching it on asks for the optional
 // clipboard permission, so call it straight from a click. -> the value now in force (false if the permission was refused).
