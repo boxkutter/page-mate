@@ -166,6 +166,7 @@ const EN = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Cl
     check('code, “do not translate” text are left alone; buttons are translated', s.code === 'const saludo = "hola";' && s.keep === 'Mantener este texto' && s.btn === 'Send', JSON.stringify([s.code, s.keep, s.btn]));
     check('nothing leaked untranslated into the page (no EN?(…) fallbacks)', !(await page.evaluate(() => document.body.innerText)).includes('EN?('));
     const reqs = seen.translate.length - before;
+    check('a whole page tells the translator the page\'s language (es) rather than making it guess; a selection still says auto', reqs > 0 && seen.translate.slice(before).every(j => j.source === 'es'), JSON.stringify(seen.translate.slice(before).map(j => j.source)));
 
     // switch back and forth
     await clickUi(page, 'Show original');
@@ -298,6 +299,18 @@ const EN = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Cl
     await o.goto(X + 'options.html#translation');
     const row = await waitFor(() => o.$eval('#trSites', e => e.textContent), 6000);
     check('Settings lists the site', /127\.0\.0\.1/.test(row || '') && (await o.$eval('#trSitesNone', e => e.hidden)) === true, row);
+    await o.evaluate(() => document.querySelector('#trSites button').click());
+    await waitFor(async () => ((await worker.evaluate(() => chrome.storage.local.get('translateSites'))).translateSites || []).length === 0 ? true : null, 6000);
+    // adding from Settings (a real click there is always allowed to ask for the permission)
+    await o.type('#trSiteAdd', 'http://127.0.0.1:1234/some/page');
+    await o.click('#trSiteAddBtn');
+    const added = await waitFor(async () => { const l = (await worker.evaluate(() => chrome.storage.local.get('translateSites'))).translateSites || []; return l.length === 1 && l[0].host === '127.0.0.1' ? l : null; }, 6000);
+    await waitFor(async () => /Added/.test(await o.$eval('#trSiteStatus', e => e.textContent)) ? true : null, 4000);
+    const regAdd = await worker.evaluate(() => chrome.scripting.getRegisteredContentScripts({ ids: ['kt-boot'] }));
+    check('“Add a site” in Settings asks for the permission, saves the site and registers the boot script', !!added && regAdd.length === 1 && !!(await waitFor(async () => /Added/.test(await o.$eval('#trSiteStatus', e => e.textContent)) && (await o.$eval('#trSites', e => e.textContent)).includes('127.0.0.1') ? true : null, 4000)), JSON.stringify(added) + ' ' + await o.$eval('#trSiteStatus', e => e.textContent));
+    await o.$eval('#trSiteAdd', e => { e.value = 'chrome://extensions'; });
+    await o.click('#trSiteAddBtn');
+    check('…and refuses something that isn’t a web address', /web address|such as example/i.test(await o.$eval('#trSiteStatus', e => e.textContent)) && (await worker.evaluate(() => chrome.storage.local.get('translateSites'))).translateSites.length === 1);
     await o.evaluate(() => document.querySelector('#trSites button').click());
     const emptied = await waitFor(async () => ((await worker.evaluate(() => chrome.storage.local.get('translateSites'))).translateSites || []).length === 0 && (await o.$eval('#trSitesNone', e => !e.hidden)) ? true : null, 6000);
     check('Remove there stops translating the site and clears the list', !!emptied && (await worker.evaluate(() => chrome.scripting.getRegisteredContentScripts({ ids: ['kt-boot'] }))).length === 0);

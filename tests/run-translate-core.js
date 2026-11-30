@@ -147,6 +147,24 @@ const rejects = async (p) => { try { await p; return null; } catch (e) { return 
     check('cancelling stops further requests', stop.ok === false && stop.cancelled === true && calls >= 1 && calls < 3, calls + ' calls');
   }
 
+  // ---- telling the translator the language
+  {
+    K.clearCache();
+    check('sourceFor: our code for a language the server offers, and "" for anything else', K.sourceFor('es-MX') === 'es' && K.sourceFor('iw') === 'he' && K.sourceFor('zh-TW') === 'zt' && K.sourceFor('xx') === '' && K.sourceFor('') === '' && K.sourceFor('und') === '');
+    const f = fake(({ body }) => ({ json: { translatedText: JSON.parse(body).q.map(t => 'EN:' + t) } }));
+    const r = await K.translate({ provider: 'libretranslate', url: 'http://src:1', target: 'en', source: 'es' }, ['Hola'], { fetch: f });
+    check('a known source language is sent instead of "auto" (the server needn\'t detect it for every text)', JSON.parse(f.calls[0].body).source === 'es' && r.texts[0] === 'EN:Hola');
+    const g = fake(({ body }) => ({ json: { translatedText: JSON.parse(body).q.map(t => 'EN:' + t) } }));
+    await K.translate({ provider: 'libretranslate', url: 'http://src:1', target: 'en' }, ['Hola'], { fetch: g });
+    check('…and a translation done with a given source isn\'t reused for "auto" (they are cached apart)', g.calls.length === 1 && JSON.parse(g.calls[0].body).source === 'auto');
+    const picky = fake(({ body }) => { const j = JSON.parse(body); return j.source === 'auto' ? { json: { translatedText: j.q.map(t => 'AUTO:' + t) } } : { status: 400, json: { error: j.source + ' is not supported' } }; });
+    const p = await K.translate({ provider: 'libretranslate', url: 'http://picky:1', target: 'en', source: 'ga' }, ['Dia dhuit'], { fetch: picky });
+    check('if the server refuses that source language, it is asked again with "auto"', picky.calls.length === 2 && JSON.parse(picky.calls[1].body).source === 'auto' && p.texts[0] === 'AUTO:Dia dhuit');
+    const gg = fake(() => ({ json: [[['Hello', 'Hola']], null, 'es'] }));
+    await K.translate({ provider: 'google', target: 'en', source: 'es' }, ['Hola'], { fetch: gg });
+    check('Google is left to detect the language itself (sl=auto)', /sl=auto/.test(gg.calls[0].url));
+  }
+
   // ---- sites
   check('siteHost: drops www and the path, keeps the rest', K.siteHost('https://www.Example.com/a/b?c=1') === 'example.com' && K.siteHost('http://news.example.co.uk/') === 'news.example.co.uk');
   check('siteHost: only web addresses (not browser pages, files, IPv6)', !K.siteHost('chrome://extensions') && !K.siteHost('file:///tmp/a.html') && !K.siteHost('about:blank') && !K.siteHost('http://[::1]/') && !K.siteHost('') && !K.siteHost(null));

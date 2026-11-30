@@ -43,6 +43,11 @@
     const hit = LANGS.find(l => l[0] === n);
     return hit ? hit[1] : (n || '');
   }
+  // The language to tell a translator the text is in, or '' to let it work that out (when we don't know, or it isn't one it offers).
+  function sourceFor(code) {
+    const n = normLang(code);
+    return LANGS.some(l => l[0] === n) ? n : '';
+  }
   const hasLetters = s => /\p{L}/u.test(String(s));
 
   // ---------- sites (translate every page of a site as you browse) ----------
@@ -110,12 +115,19 @@
   }
 
   // texts -> { texts, detected }. LibreTranslate takes the whole list in one request.
+  // cfg.source (when known) saves the server working out the language of every piece of text, which takes time of its own. If the
+  // server doesn't take that language (not installed, say), it is asked again with 'auto'.
   async function libre(cfg, texts, target, f, signal) {
-    const body = { q: texts, source: 'auto', target, format: 'text' };
-    if (cfg.key) body.api_key = cfg.key;
-    const res = await f(apiBase(cfg.url) + '/translate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: sig(signal) });
-    let data = null;
-    try { data = await res.json(); } catch (_) {}
+    const ask = async source => {
+      const body = { q: texts, source, target, format: 'text' };
+      if (cfg.key) body.api_key = cfg.key;
+      const res = await f(apiBase(cfg.url) + '/translate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: sig(signal) });
+      let data = null;
+      try { data = await res.json(); } catch (_) {}
+      return { res, data };
+    };
+    let { res, data } = await ask(cfg.source || 'auto');
+    if (!res.ok && res.status === 400 && cfg.source) ({ res, data } = await ask('auto'));
     if (!res.ok) throw httpError(res.status, data && (data.error || data.message) ? String(data.error || data.message) : '');
     let out = data && data.translatedText;
     if (typeof out === 'string') out = [out];
@@ -166,7 +178,7 @@
     return retrying(() => libre(cfg, texts, target, f, signal), signal);
   }
 
-  const keyOf = (cfg, target, t) => (cfg.provider === 'google' ? 'g' : 'l' + apiBase(cfg.url)) + '\u0001' + target + '\u0001' + t;
+  const keyOf = (cfg, target, t) => (cfg.provider === 'google' ? 'g' : 'l' + apiBase(cfg.url) + '\u0001' + (cfg.source || 'auto')) + '\u0001' + target + '\u0001' + t;
   function remember(k, v) {
     cache.set(k, v);
     if (cache.size > CACHE_MAX) { let n = 500; for (const key of cache.keys()) { cache.delete(key); if (--n <= 0) break; } }
@@ -221,7 +233,7 @@
     return e.message || String(e);
   }
 
-  const api = { LANGS, GOOGLE_ORIGIN, siteHost, sitePattern, onSite, normLang, sameLang, langName, hasLetters, apiBase, origin, translate, test, errorMessage, clearCache: () => cache.clear() };
+  const api = { LANGS, GOOGLE_ORIGIN, sourceFor, siteHost, sitePattern, onSite, normLang, sameLang, langName, hasLetters, apiBase, origin, translate, test, errorMessage, clearCache: () => cache.clear() };
   root.KTranslate = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof self !== 'undefined' ? self : globalThis);

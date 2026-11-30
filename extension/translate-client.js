@@ -25,7 +25,7 @@
   }
 
   // texts: strings. Strings with no letters in them (numbers, symbols) are handed back as they are.
-  // opts: onItem(i, translated) as each string is finished; onProgress(0..1); isCancelled() -> true to stop early.
+  // opts: source: the language the text is in, if known (a code like 'es'); onItem(i, translated) as each string is finished; onProgress(0..1); isCancelled() -> true to stop early.
   // -> { ok, texts, detected, detectedName, targetName, same } or { ok: false, error, setup }
   async function translate(texts, opts = {}) {
     const out = texts.map(t => String(t));
@@ -54,7 +54,7 @@
         if (opts.isCancelled && opts.isCancelled()) { failure = { ok: false, cancelled: true, error: 'Cancelled.' }; return; }
         const batch = batches[next++];
         let r;
-        try { r = await chrome.runtime.sendMessage({ type: 'kt-translate', texts: batch.map(j => j.text) }); }
+        try { r = await chrome.runtime.sendMessage({ type: 'kt-translate', texts: batch.map(j => j.text), source: opts.source || '' }); }
         catch (e) { r = { ok: false, error: 'Couldn’t reach the extension. Reload the page and try again.' }; }
         if (!r || !r.ok || !Array.isArray(r.texts) || r.texts.length !== batch.length) {
           failure = { ok: false, error: (r && r.error) || 'Translation failed.', setup: !!(r && r.setup) };

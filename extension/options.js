@@ -296,6 +296,24 @@ async function trShowSites() {
   }
 }
 chrome.storage.onChanged.addListener((c, area) => { if (area === 'local' && c.translateSites) trShowSites(); });
+async function trAddSite() {
+  const raw = $('trSiteAdd').value.trim();
+  const host = KTranslate.siteHost(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : 'https://' + raw);
+  const st = $('trSiteStatus');
+  if (!host) { status(st, 'Type a site such as example.com.', 'err'); return; }
+  const origins = [KTranslate.sitePattern(host)];
+  const had = chrome.permissions.contains({ origins }).catch(() => false);
+  let granted = false;
+  try { granted = await chrome.permissions.request({ origins }); } catch (e) { status(st, e.message, 'err'); return; }
+  if (!granted) { status(st, 'Permission was declined, so ' + host + ' can’t be translated automatically.', 'err'); return; }
+  const r = await chrome.runtime.sendMessage({ type: 'kt-site-add', host, had: await had }).catch(() => null);
+  if (!r || !r.ok) { status(st, (r && r.error) || 'Couldn’t add the site.', 'err'); return; }
+  $('trSiteAdd').value = '';
+  status(st, 'Added. Pages on ' + host + ' are translated as they load.', 'ok');
+  trShowSites();
+}
+$('trSiteAddBtn').addEventListener('click', trAddSite);
+$('trSiteAdd').addEventListener('keydown', e => { if (e.key === 'Enter') trAddSite(); });
 trShowSites();
 chrome.permissions.onAdded.addListener(trShowAccess);
 chrome.permissions.onRemoved.addListener(trShowAccess);

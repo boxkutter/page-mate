@@ -2,6 +2,16 @@
 
 All notable changes to PageMate. (Versions before the rename were called "Kokoro Page Reader".)
 
+## 1.11.2
+- Faster with LibreTranslate: translating a page (or reading one translated) now tells the server which language the page is in, which PageMate already
+  works out in the browser, instead of `auto`. The server no longer has to detect the language of every piece of text. If a server doesn't take that
+  language, PageMate asks again with `auto`. Selections still use `auto`, and Google is unchanged.
+
+## 1.11.1
+- Fix: **Always translate this site** could fail with "This function must be called during a user gesture" because the permission request came after a wait
+  and the browser no longer saw it as coming from your click. The request is now made first thing. If a browser still refuses from the menu, the message
+  says so and points to the new **Add a site** box in Settings → *7. Translation*, where a button click always works.
+
 ## 1.11.0
 - New: **translate a whole site as you browse.** Right-click a page → **Always translate this site**, and from then on every page you open on that site
   (and its subdomains) is translated as it loads, so following a link no longer drops you back into the original language. Pages already in your language

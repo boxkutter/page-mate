@@ -6,7 +6,7 @@ listen to, keep and study from, and gives researchers and investigators a carefu
 It runs in **Firefox** and in **Chrome, Edge, Brave** and other Chromium browsers, on **Windows, macOS and Linux**.
 There is no account, no cloud service and no tracking: everything happens in your browser.
 
-> **Status:** version 1.11.0. PageMate is not in any browser's add-on store yet, so you install it from a download
+> **Status:** version 1.11.2. PageMate is not in any browser's add-on store yet, so you install it from a download
 > ([steps below](#install)). It is covered by automated tests and has had limited real-world use, so if something
 > looks odd, please [tell us](https://github.com/boxkutter/page-mate/issues).
 

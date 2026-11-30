@@ -455,15 +455,31 @@ chrome.tabs.onUpdated.addListener((tabId, info, tab) => { if (tab && tab.active 
 async function ktSaveSites() { await chrome.storage.local.set({ translateSites: ktSiteList }); }
 
 // Turn the site of this address on or off. -> { ok, on, host } or { ok:false, error }.
-// Asking for the permission must happen straight away (it needs the click that led here), so nothing slow comes before it.
-async function ktSiteSet(url, on) {
+// The browser only shows its permission prompt for a call made while the click that led here is still "live", so the callers
+// start the permission request first thing, with no waiting before it, and pass the pending answers in as pre:
+// { request: Promise<boolean>, had: Promise<boolean> }. (Without pre, the request is made here.)
+function ktAskSite(url) {
+  const host = KTranslate.siteHost(url);
+  if (!host) return null;
+  const origins = [KTranslate.sitePattern(host)];
+  const had = chrome.permissions.contains({ origins }).catch(() => false);
+  let request;
+  try { request = chrome.permissions.request({ origins }); } catch (e) { request = Promise.reject(e); }   // (called right here, not after an await)
+  request.catch(() => {});
+  return { had, request };
+}
+async function ktSiteSet(url, on, pre) {
   const host = KTranslate.siteHost(url);
   if (!host) return { ok: false, error: 'Translating a whole site only works on ordinary web pages.' };
   const pattern = KTranslate.sitePattern(host);
   if (on) {
-    const had = chrome.permissions.contains({ origins: [pattern] }).catch(() => false);
+    const ask = pre || ktAskSite(url);
+    const had = ask.had;
     let granted = false;
-    try { granted = await chrome.permissions.request({ origins: [pattern] }); } catch (e) { return { ok: false, host, error: e.message }; }
+    try { granted = await ask.request; } catch (e) {
+      const gesture = /user gesture/i.test(e.message || '');
+      return { ok: false, host, error: gesture ? 'Your browser wouldn’t show its permission prompt from the menu. Open PageMate’s Settings → 7. Translation → “Add a site” and add ' + host + ' there.' : e.message };
+    }
     if (!granted) return { ok: false, host, error: 'Without permission for ' + host + ' PageMate can’t translate its pages as they open.' };
     await ktSitesReady;
     if (!ktSiteList.some(e => e.host === host)) ktSiteList = [...ktSiteList, { host, own: !(await had) }];
@@ -481,10 +497,13 @@ async function ktSiteSet(url, on) {
 }
 
 async function ktSiteFromMenu(info, tab) {
-  await ktSitesReady;
   const url = info.pageUrl || (tab && tab.url) || '';
+  // The permission request goes first, before anything is awaited, because the browser wants it made during the click. If this site
+  // is already on the list we don't need it; and if the saved list hadn't loaded yet it simply finds the permission already granted.
+  const pre = ktSiteEntry(url) ? null : ktAskSite(url);
+  await ktSitesReady;
   const turnOn = !ktSiteEntry(url);
-  const r = await ktSiteSet(url, turnOn);          // (first thing: the permission prompt needs the click)
+  const r = await ktSiteSet(url, turnOn, turnOn ? pre || undefined : undefined);
   if (!(await ensureTranslate(tab.id))) return;
   if (!r.ok) { await toTab(tab.id, { type: 'kt-note', text: r.error, err: true }); return; }
   if (r.on) await toTab(tab.id, { type: 'kt-page', auto: true });
@@ -751,11 +770,14 @@ async function handleMessage(msg, sender) {
       const cfg = await ktConfig();
       const problem = await ktSetup(cfg);
       if (problem) return { ok: false, setup: true, error: problem };
+      const source = cfg.provider === 'libretranslate' ? KTranslate.sourceFor(msg.source) : '';
+      if (source) cfg.source = source;
       const texts = (Array.isArray(msg.texts) ? msg.texts : []).slice(0, 200).map(t => String(t).slice(0, 5000));
       if (!texts.length) return { ok: true, texts: [], detected: '' };
       try {
         const r = await KTranslate.translate(cfg, texts);
-        return { ok: true, texts: r.texts, detected: r.detected, detectedName: KTranslate.langName(r.detected), same: KTranslate.sameLang(r.detected, cfg.target), targetName: KTranslate.langName(cfg.target) };
+        const detected = r.detected || source;
+        return { ok: true, texts: r.texts, detected, detectedName: KTranslate.langName(detected), same: KTranslate.sameLang(detected, cfg.target), targetName: KTranslate.langName(cfg.target) };
       } catch (e) {
         return { ok: false, error: KTranslate.errorMessage(e, cfg) };
       }
@@ -768,6 +790,15 @@ async function handleMessage(msg, sender) {
       if (!ktSiteEntry(sender.url || (sender.tab && sender.tab.url))) return;
       translateCommand(sender.tab, { type: 'kt-page', auto: true });
       return;
+    }
+
+    case 'kt-site-add': {
+      // From the settings page, after the person clicked "Add" there: the page asked the browser for the permission itself.
+      if (!sender.url || !sender.url.startsWith(chrome.runtime.getURL(''))) return { ok: false };
+      const host = KTranslate.siteHost('https://' + String(msg.host || '').replace(/[^a-z0-9.-]/gi, ''));
+      if (!host) return { ok: false, error: 'That doesn’t look like a web address.' };
+      const origins = [KTranslate.sitePattern(host)];
+      return ktSiteSet('https://' + host, true, { had: Promise.resolve(!!msg.had), request: chrome.permissions.contains({ origins }) });
     }
 
     case 'kt-site-remove': {

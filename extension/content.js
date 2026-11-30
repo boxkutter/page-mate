@@ -653,6 +653,7 @@
       flat.push(...lines);
     }
     const r = await KTClient.translate(flat, {
+      source: chk.lang || '',
       isCancelled: () => token !== translateToken || dead,
       onProgress: p => { if (token === translateToken) setStatus('Translating ' + Math.round(p * 100) + '%', 'busy'); }
     });

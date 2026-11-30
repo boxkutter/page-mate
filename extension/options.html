@@ -193,6 +193,11 @@
     <h3 style="margin:18px 0 4px;font-size:15px">Sites translated automatically</h3>
     <p class="help" style="margin-top:0">Right-click a page and choose <b>Always translate this site</b>: from then on, each page you open on that site (and its subdomains) is translated as it loads, with no clicking.
       Pages already in your language are left alone. The list stays in this browser; the browser asks permission for each site. Choose the same menu entry again, or remove the site here, to stop.</p>
+    <div class="row" style="align-items:center;margin-bottom:6px">
+      <input id="trSiteAdd" type="text" placeholder="example.com" spellcheck="false" autocomplete="off" aria-label="A site to translate automatically" style="flex:1 1 200px">
+      <button id="trSiteAddBtn" type="button" class="ghost">Add a site</button>
+    </div>
+    <p id="trSiteStatus" class="status" role="status"></p>
     <p id="trSitesNone" class="help">No sites yet.</p>
     <ul id="trSites" style="list-style:none;margin:0;padding:0"></ul>
   </section>

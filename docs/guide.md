@@ -74,6 +74,10 @@ Translation is optional. Until you choose a translator in Settings (*7. Translat
 
 Pick the language to **translate into** (English unless you change it). PageMate tells the translator to work out the original language itself.
 
+**Speed.** LibreTranslate runs on your CPU unless you give it a graphics card, so a long page can take a while. PageMate already tells it which language
+the page is in (so it doesn't detect it for every piece of text). The biggest gain is an NVIDIA GPU: run the `libretranslate/libretranslate:latest-cuda`
+image with GPU access (with Docker, `--gpus all`). Loading only the languages you need (`--load-only es,en`) also helps.
+
 **Translate selected text.** Select it, right-click, **Translate selection** (or use the shortcut). A card appears next to the text:
 *Spanish → English*, the translation, and **Copy**, **Read aloud** (speaks the translation with your Kokoro voice) and **Close**. Esc also closes it.
 
@@ -87,6 +91,7 @@ apps) is translated as it appears. If the page is already in your language, Page
 whether PageMate may use that one site; after you allow it, the current page is translated and so is every page you open on that site and its subdomains
 (for example `www.example.com` and `fr.example.com`), without clicking anything. A page that is already in your language is left alone with no message, and
 the "Translated" banner disappears after a few seconds (use **Translate this page** from the right-click menu to switch between the original and the translation).
+You can also type a site into **Add a site** in Settings → *7. Translation* (use this if your browser ever refuses the prompt from the menu).
 To stop, choose the same menu entry again (it then reads *Stop translating this site automatically*), or press **Remove** next to the site in Settings →
 *7. Translation* → *Sites translated automatically*. Stopping gives back the site permission PageMate asked for.
 The translator you chose still decides where the text goes; with Google, every page of that site is sent to Google as you browse it.

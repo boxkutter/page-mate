@@ -105,6 +105,7 @@
   let runToken = 0;
   let cancelled = false;
   let names = { from: '', to: '' };
+  let srcLang = '';               // the page's language (a code), once found, so the translator needn't guess for every piece of text
   let observer = null, flushTimer = null, later = 0;
   const pending = new Set();
 
@@ -154,6 +155,7 @@
       return { n, rec, core: data.slice(lead.length, data.length - trail.length) };
     });
     return KTClient.translate(items.map(i => i.core), {
+      source: srcLang,
       isCancelled: () => cancelled || token !== runToken || dead,
       onProgress,
       onItem: (i, t) => {
@@ -205,6 +207,7 @@
     if (token !== runToken || dead) return;
     if (!chk || !chk.ok) { phase = 'idle'; banner((chk && chk.error) || 'Couldn’t translate this page.', { err: true, buttons: errorButtons(chk) }); return; }
     names = { from: chk.langName || '', to: chk.targetName || '' };
+    srcLang = chk.lang || '';
     if (chk.same) { phase = 'idle'; if (!auto) banner('This page already looks like ' + (names.to || 'your language') + '.', { autoHide: 4000 }); return; }
     const nodes = visibleFirst(textNodesIn(document.body));
     if (!nodes.length) { phase = 'idle'; if (!auto) banner('Found no text to translate here.', { autoHide: 4000 }); return; }
