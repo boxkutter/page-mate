@@ -3,6 +3,7 @@ const http = require('http'), fs = require('fs'), path = require('path'), { exec
 const { parsePlaylist, downloadMedia, bestVariant } = require('../extension/hls.js');
 const dir = path.join(__dirname, 'hls-fixture');
 const outDir = path.join(__dirname, 'out');
+fs.mkdirSync(outDir, { recursive: true });
 const seen = [];
 const server = http.createServer((req, res) => {
   const p = path.join(dir, decodeURIComponent(req.url.split('?')[0]));

@@ -7,6 +7,7 @@ const { toMarkdown } = require(R + 'markdown.js');
 const { model, images } = require('./fixture.js');
 (async () => {
   const out = path.join(__dirname, 'out');
+  fs.mkdirSync(out, { recursive: true });
   const blob = await toDocx(model, { images, meta: true, videos: 'links', savedAt: new Date('2026-11-08T12:00:00Z') });
   fs.writeFileSync(path.join(out, 'sample.docx'), Buffer.from(await blob.arrayBuffer()));
   const md = toMarkdown(model, { images, videos: 'links', savedAt: new Date('2026-11-08T12:00:00Z') });

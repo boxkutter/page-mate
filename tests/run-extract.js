@@ -14,6 +14,7 @@ const check = (name, ok, extra = '') => { console.log((ok ? 'PASS' : 'FAIL') + '
   await page.goto(site.base + '/article', { waitUntil: 'networkidle0' });
   await page.addScriptTag({ path: path.join(__dirname, '../extension/extract.js') });
   const result = await page.evaluate(() => window.__krExtract.run({ scope: 'page' }));
+  fs.mkdirSync(path.join(__dirname, 'out'), { recursive: true });
   fs.writeFileSync(path.join(__dirname, 'out/extracted-model.json'), JSON.stringify(result, null, 2));
   const blocks = result.model.blocks;
   const flat = JSON.stringify(blocks);

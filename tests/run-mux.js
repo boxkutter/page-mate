@@ -2,6 +2,7 @@
 const fs = require('fs'), path = require('path'), { execFileSync } = require('child_process');
 require('../extension/vendor/ts2mp4.min.js');
 const out = path.join(__dirname, 'out');
+fs.mkdirSync(out, { recursive: true });
 let failed = 0;
 const check = (name, ok, extra = '') => { console.log((ok ? 'PASS' : 'FAIL') + '  ' + name + (extra ? '  ' + extra : '')); if (!ok) failed++; };
 // Compare DECODED output: TS packs H.264 with start codes and MP4 length-prefixed, so raw packet bytes always differ.
