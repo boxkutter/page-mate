@@ -24,11 +24,11 @@
   h2 { font-size: 15px; margin: 0 0 12px; }
   label { display: block; font-weight: 600; font-size: 13px; margin-bottom: 6px; }
   .row { display: flex; gap: 10px; flex-wrap: wrap; }
-  input[type=text], select {
+  input[type=text], input[type=password], select {
     flex: 1; min-width: 220px; font: inherit; color: var(--ink); background: var(--field);
     border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px;
   }
-  input[type=text]:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
+  input[type=text]:focus, input[type=password]:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
   button {
     font: inherit; font-weight: 600; border: 0; border-radius: 10px; padding: 9px 16px; cursor: pointer;
     background: var(--accent); color: #fff;
@@ -153,6 +153,45 @@
     <label class="check"><input id="shareClean" type="checkbox"> Remove tracking codes (utm_…, fbclid, gclid …) from shared links</label>
   </section>
 
+  <section id="translation">
+    <h2>7. Translation</h2>
+    <p class="help" style="margin-top:0">Select text, right-click and choose <b>Translate selection</b> for a small card with the translation (with Copy and Read aloud).
+      Right-click the page or the toolbar icon and choose <b>Translate this page</b> to translate it in place; choose it again to switch back to the original.
+      Set a keyboard shortcut for <i>Translate the selection, or this page</i> at <code>chrome://extensions/shortcuts</code> if you like.
+      Nothing is translated, and nothing is sent anywhere, until you pick a translator below.</p>
+    <div class="field">
+      <label for="trProvider">Translator</label>
+      <select id="trProvider">
+        <option value="libretranslate">LibreTranslate: a server you run yourself (private)</option>
+        <option value="google">Google Translate: online (the text is sent to Google)</option>
+      </select>
+    </div>
+    <div id="trServerFields">
+      <div class="field">
+        <label for="trUrl">Server address</label>
+        <input id="trUrl" type="text" placeholder="http://192.168.1.50:5000" spellcheck="false" autocomplete="off">
+        <p class="help">A <a href="https://libretranslate.com" target="_blank" rel="noopener">LibreTranslate</a> server (for example <code>docker run -p 5000:5000 libretranslate/libretranslate</code>), or any translator that offers the same <code>/translate</code> API. The page text goes to this address and nowhere else.</p>
+      </div>
+      <div class="field">
+        <label for="trKey">API key (only if your server asks for one)</label>
+        <input id="trKey" type="password" placeholder="optional" spellcheck="false" autocomplete="off">
+        <p class="help">Kept in this browser only; it is not synced to your other devices.</p>
+      </div>
+    </div>
+    <p id="trGoogleNote" class="help" hidden>This uses Google’s free web translator, with no account or key. <b>Everything you translate, and every page you read aloud with translation on, is sent to Google.</b> It isn’t an official, supported service, so Google can slow it down or stop it at any time. For anything private, use a LibreTranslate server instead.</p>
+    <div class="row" style="align-items:center;margin-top:12px">
+      <button id="trTest">Allow and test</button>
+      <span id="trStatus" class="status" style="margin:0" role="status"></span>
+    </div>
+    <p class="help">Needed once: it asks the browser to let the extension reach the translator, then translates a test sentence.</p>
+    <div class="field">
+      <label for="trTo">Translate into</label>
+      <select id="trTo"></select>
+    </div>
+    <label class="check"><input id="trRead" type="checkbox"> When I read a page aloud that isn’t in this language, translate it first</label>
+    <p class="help">PageMate checks the page’s language, and if it differs it translates the text before sending it to your Kokoro server, so an English voice reads English. The page itself is not changed. Long pages take a while to translate before reading starts (a self-hosted translator on a slow computer more so). Keep “Translate into” on English unless your Kokoro voice speaks another language.</p>
+  </section>
+
   <section>
     <h2>How to use it</h2>
     <ul>
@@ -162,12 +201,13 @@
       <li>With text selected, the icon or <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> reads just the selection.</li>
       <li>Select text, right-click, and choose <b>Read selection aloud</b> to read just that part.</li>
       <li>Shortcuts can be changed at <code>chrome://extensions/shortcuts</code> (<code>brave://</code>, <code>edge://</code>… in those browsers). In Firefox: Add-ons Manager → ⚙ → <i>Manage Extension Shortcuts</i>. On a Mac, <kbd>Alt</kbd> is the <kbd>Option</kbd> (⌥) key.</li>
-      <li>Right-click the toolbar icon for <b>Save page…</b> and <b>Download a video…</b>.</li>
+      <li>Right-click the toolbar icon for <b>Save page…</b>, <b>Download a video…</b> and <b>Translate this page</b>.</li>
       <li>Pin the icon: click the puzzle-piece icon in the toolbar, then the pin next to PageMate.</li>
     </ul>
   </section>
 </main>
 <script src="common.js"></script>
+<script src="translate-core.js"></script>
 <script src="osint-core.js"></script>
 <script src="trust.js"></script>
 <script src="seal.js"></script>

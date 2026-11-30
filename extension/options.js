@@ -229,6 +229,54 @@ $('customServices').addEventListener('input', () => {
   chrome.storage.sync.set({ customServices: text.trim() });
 });
 
+
+// ---------- translation ----------
+
+const trProvider = $('trProvider'), trUrl = $('trUrl'), trKey = $('trKey'), trTo = $('trTo'), trRead = $('trRead'), trStatus = $('trStatus');
+for (const [code, name] of KTranslate.LANGS) trTo.append(new Option(name, code));
+
+const trConfig = () => ({ provider: trProvider.value, url: trUrl.value.trim(), key: trKey.value, target: trTo.value });
+function trShowProvider() {
+  const google = trProvider.value === 'google';
+  $('trServerFields').hidden = google;
+  $('trGoogleNote').hidden = !google;
+}
+async function trShowAccess() {
+  let ok = false;
+  try { ok = await chrome.permissions.contains({ origins: [KTranslate.origin(trConfig())] }); } catch (_) {}
+  if (ok) status(trStatus, 'Allowed.', 'ok'); else if (trStatus.classList.contains('ok')) status(trStatus, '');
+}
+const trSave = () => chrome.storage.sync.set({ translateProvider: trProvider.value, translateUrl: trUrl.value.trim(), translateTo: trTo.value });
+trProvider.addEventListener('change', () => { trShowProvider(); trSave(); status(trStatus, ''); trShowAccess(); });
+trUrl.addEventListener('change', () => { trSave(); status(trStatus, ''); trShowAccess(); });
+trKey.addEventListener('change', () => chrome.storage.local.set({ translateKey: trKey.value }));
+trTo.addEventListener('change', trSave);
+trRead.addEventListener('change', () => chrome.storage.sync.set({ translateRead: trRead.checked }));
+trUrl.addEventListener('keydown', e => { if (e.key === 'Enter') $('trTest').click(); });
+
+$('trTest').addEventListener('click', async () => {
+  const cfg = trConfig();
+  let pattern;
+  try { pattern = KTranslate.origin(cfg); } catch (_) { status(trStatus, 'Enter your translation server’s address first.', 'err'); return; }
+  let granted = false;
+  try { granted = await chrome.permissions.request({ origins: [pattern] }); } catch (e) { status(trStatus, e.message, 'err'); return; }
+  if (!granted) { status(trStatus, 'Permission was declined, so the extension can’t reach the translator.', 'err'); return; }
+  $('trTest').disabled = true;
+  status(trStatus, 'Testing…');
+  try {
+    const r = await KTranslate.test(cfg);
+    await trSave();
+    await chrome.storage.local.set({ translateKey: cfg.key });
+    status(trStatus, 'Working: “Hola, mundo. ¿Cómo estás?” → “' + r.text + '”' + (r.detected ? ' (detected ' + KTranslate.langName(r.detected) + ')' : ''), 'ok');
+  } catch (e) {
+    status(trStatus, KTranslate.errorMessage(e, cfg), 'err');
+  } finally {
+    $('trTest').disabled = false;
+  }
+});
+chrome.permissions.onAdded.addListener(trShowAccess);
+chrome.permissions.onRemoved.addListener(trShowAccess);
+
 (async () => {
   settings = await chrome.storage.sync.get(KR_DEFAULTS);
   $('recordHeaders').checked = settings.recordHeaders !== false;
@@ -238,6 +286,13 @@ $('customServices').addEventListener('input', () => {
   $('shareHashtags').value = settings.shareHashtags || '';
   $('shareClean').checked = settings.shareClean !== false;
   $('customServices').value = settings.customServices || '';
+  trProvider.value = settings.translateProvider === 'google' ? 'google' : 'libretranslate';
+  trUrl.value = settings.translateUrl || '';
+  trKey.value = (await chrome.storage.local.get({ translateKey: '' })).translateKey;
+  trTo.value = [...trTo.options].some(o => o.value === settings.translateTo) ? settings.translateTo : 'en';
+  trRead.checked = !!settings.translateRead;
+  trShowProvider();
+  trShowAccess();
   renderKey();
   serverEl.value = settings.serverUrl || '';
   speedEl.value = krClampSpeed(settings.speed);
@@ -248,5 +303,5 @@ $('customServices').addEventListener('input', () => {
   folderEl.value = settings.saveFolder || 'PageMate Archive';
   refreshSaveAccess();
   if (settings.serverUrl) connect({ interactive: false });
-  else serverEl.focus();
+  else if (!location.hash) serverEl.focus();   // (a link to a particular section keeps its place)
 })();

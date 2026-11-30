@@ -1,6 +1,6 @@
 // Chromium runs this file as a service worker and loads its helpers here. Firefox runs it as an event page and loads the
 // same files, in the same order, from the manifest's background.scripts (scripts/build.js reads this line to write that list).
-if (typeof importScripts === 'function') importScripts('common.js', 'osint-core.js', 'shot-core.js', 'shot-store.js', 'notes-core.js', 'shot-notes.js');
+if (typeof importScripts === 'function') importScripts('common.js', 'translate-core.js', 'osint-core.js', 'shot-core.js', 'shot-store.js', 'notes-core.js', 'shot-notes.js');
 
 // ---------- persistent state ----------
 // MV3 service workers are shut down after ~30s idle, so anything we need
@@ -118,7 +118,7 @@ async function ensureContent(tabId) {
   if (pong && pong.alive) return true;
   try {
     await chrome.scripting.insertCSS({ target: { tabId }, files: ['highlight.css'] });
-    await chrome.scripting.executeScript({ target: { tabId }, files: ['content.js'] });
+    await chrome.scripting.executeScript({ target: { tabId }, files: ['translate-client.js', 'content.js'] });
     return true;
   } catch (e) {
     console.warn('PageMate cannot run on this page:', e.message);
@@ -217,6 +217,10 @@ chrome.runtime.onInstalled.addListener(details => {
     chrome.contextMenus.create({ id: 'kr-save-audio-page', title: 'Download audio from this page…', contexts: ['page'] });
     chrome.contextMenus.create({ id: 'kr-save-video-page', title: 'Download a video from this page…', contexts: ['page'] });
     // Notes
+    chrome.contextMenus.create({ id: 'kt-selection', title: 'Translate selection', contexts: ['selection'] });
+    chrome.contextMenus.create({ id: 'kt-page', title: 'Translate this page', contexts: ['page'] });
+    chrome.contextMenus.create({ id: 'kt-action-page', title: 'Translate this page', contexts: ['action'] });
+
     chrome.contextMenus.create({ id: 'kn-highlight', title: 'Highlight selection (Notes)', contexts: ['selection'] });
     chrome.contextMenus.create({ id: 'kn-note', title: 'Highlight and add a note…', contexts: ['selection'] });
     chrome.contextMenus.create({ id: 'kn-open', title: 'Notes for this page', contexts: ['page'] });
@@ -263,6 +267,8 @@ chrome.action.onClicked.addListener(tab => { toggleDock(tab); });
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (!tab) return;
   switch (info.menuItemId) {
+    case 'kt-selection': translateCommand(tab, { type: 'kt-selection', text: info.selectionText || '' }); return;
+    case 'kt-page': case 'kt-action-page': translateCommand(tab, { type: 'kt-page' }); return;
     case 'kn-highlight': notesCommand(tab, { type: 'kn-highlight', color: 'yellow' }); return;
     case 'kn-note': notesCommand(tab, { type: 'kn-highlight', color: 'yellow', withNote: true }); return;
     case 'kn-open': case 'kn-action-open': notesCommand(tab, { type: 'kn-open' }); return;
@@ -316,7 +322,8 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
 const COMMAND_TOOLS = {
   'read-page': 'read', 'save-page': 'save-page', 'save-video': 'save-video', 'save-audio': 'save-audio', 'save-images': 'save-images',
   'screenshot-region': 'shot-region', 'screenshot-visible': 'shot-visible', 'screenshot-full': 'shot-full', 'record-screen': 'record',
-  'investigate': 'investigate', 'lookup': 'lookup', 'archive': 'archive', 'share': 'share', 'all-notes': 'all-notes'
+  'investigate': 'investigate', 'lookup': 'lookup', 'archive': 'archive', 'share': 'share', 'all-notes': 'all-notes',
+  'translate-page': 'translate'
 };
 
 async function runCommand(command, tab) {
@@ -362,6 +369,67 @@ async function notesCommand(tab, msg) {
     if (r) return;
     await new Promise(res => setTimeout(res, 120));
   }
+}
+
+// ---------- Translation ----------
+// The page side (translate.js) does the work on the page; the settings, the permission and the talking to the translator
+// live here, so a page never contacts a translator itself.
+
+async function ensureTranslate(tabId) {
+  const pong = await toTab(tabId, { type: 'kt-ping' });
+  if (pong && pong.alive) return true;
+  try {
+    await chrome.scripting.executeScript({ target: { tabId }, files: ['translate-client.js', 'translate.js'] });
+    return true;
+  } catch (e) {
+    console.warn('PageMate translation cannot run on this page:', e.message);
+    return false;
+  }
+}
+
+async function translateCommand(tab, msg) {
+  if (!tab || tab.id == null) return;
+  if (!(await ensureTranslate(tab.id))) {
+    flashBadge(tab.id, '!', 'Translation can’t run on this page (browser-internal or protected page)');
+    return;
+  }
+  clearBadge(tab.id);
+  for (let i = 0; i < 10; i++) {
+    const r = await toTab(tab.id, msg);
+    if (r) return;
+    await new Promise(res => setTimeout(res, 120));
+  }
+}
+
+async function ktConfig() {
+  const s = await getSettings();
+  const { translateKey } = await chrome.storage.local.get({ translateKey: '' });
+  return { provider: s.translateProvider === 'google' ? 'google' : 'libretranslate', url: s.translateUrl, key: translateKey, target: s.translateTo || 'en' };
+}
+
+// null when translation can be used; otherwise what to tell the person.
+async function ktSetup(cfg) {
+  let pattern;
+  try { pattern = KTranslate.origin(cfg); } catch (_) {
+    return 'Set up translation first: add your translation server’s address (or choose Google Translate) in the settings.';
+  }
+  const allowed = await chrome.permissions.contains({ origins: [pattern] }).catch(() => false);
+  if (!allowed) return 'The extension needs permission to reach ' + (cfg.provider === 'google' ? 'Google Translate' : 'your translation server') + '. Click “Allow and test” in the translation settings.';
+  return null;
+}
+
+// What language is this text? The browser's own offline detector first, then what the page says about itself.
+async function ktDetect(sample, htmlLang) {
+  sample = String(sample || '').slice(0, 2500);
+  if (sample.trim().length > 20) {
+    const r = await new Promise(resolve => {
+      const t = setTimeout(() => resolve(null), 2000);
+      try { chrome.i18n.detectLanguage(sample, res => { clearTimeout(t); resolve(res || null); }); } catch (_) { clearTimeout(t); resolve(null); }
+    });
+    const top = r && r.languages && r.languages[0];
+    if (top && top.language && top.language !== 'und' && (r.isReliable || top.percentage >= 80)) return top.language;
+  }
+  return KTranslate.normLang(htmlLang) ? String(htmlLang) : '';
 }
 
 // ---------- tool windows ----------
@@ -573,8 +641,35 @@ async function handleMessage(msg, sender) {
     }
 
     case 'kr-open-options':
-      chrome.runtime.openOptionsPage();
+      // A page can ask for a particular part of the settings (the translation errors do).
+      if (msg.section === 'translation') await chrome.tabs.create({ url: chrome.runtime.getURL('options.html#translation') });
+      else chrome.runtime.openOptionsPage();
       return;
+
+    case 'kt-check': {
+      // Is this text already in the person's language? (also: is translation set up at all?)
+      if (!sender.tab) return { ok: false };
+      const cfg = await ktConfig();
+      const problem = await ktSetup(cfg);
+      if (problem) return { ok: false, setup: true, error: problem };
+      const lang = await ktDetect(msg.sample, msg.htmlLang);
+      return { ok: true, lang, langName: KTranslate.langName(lang), same: KTranslate.sameLang(lang, cfg.target), targetName: KTranslate.langName(cfg.target) };
+    }
+
+    case 'kt-translate': {
+      if (!sender.tab) return { ok: false };
+      const cfg = await ktConfig();
+      const problem = await ktSetup(cfg);
+      if (problem) return { ok: false, setup: true, error: problem };
+      const texts = (Array.isArray(msg.texts) ? msg.texts : []).slice(0, 200).map(t => String(t).slice(0, 5000));
+      if (!texts.length) return { ok: true, texts: [], detected: '' };
+      try {
+        const r = await KTranslate.translate(cfg, texts);
+        return { ok: true, texts: r.texts, detected: r.detected, detectedName: KTranslate.langName(r.detected), same: KTranslate.sameLang(r.detected, cfg.target), targetName: KTranslate.langName(cfg.target) };
+      } catch (e) {
+        return { ok: false, error: KTranslate.errorMessage(e, cfg) };
+      }
+    }
 
     case 'kn-boot':
       // This page already has notes: load the notes script so the highlights come back.
@@ -729,7 +824,8 @@ const TOOLS = {
   'lookup': t => openInvestigate(t, { view: 'lookup' }),
   'archive': t => openInvestigate(t, { view: 'archive' }),
   'share': t => openInvestigate(t, { view: 'share' }),
-  'all-notes': t => openNotesManager(undefined, t)
+  'all-notes': t => openNotesManager(undefined, t),
+  'translate': t => translateCommand(t, { type: 'kt-auto' })   // the selection if there is one, otherwise the page
 };
 
 // Only the toolbox page itself may start tools (not a content script running inside a web page).

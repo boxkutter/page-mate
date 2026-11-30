@@ -117,6 +117,39 @@ const IDLE_MS = 12000;   // Firefox's real limit is 30s; shortened so the test c
     st = await status();
     check('stopping ends the session and removes the audio frame', st && st.ok === false, JSON.stringify(st));
 
+    // ----- translation: the event page talks to a translator, the page is translated in place
+    {
+      const tr = http.createServer((req, res) => {
+        let b = '';
+        req.on('data', d => { b += d; });
+        req.on('end', () => {
+          const q = JSON.parse(b || '{}').q, list = Array.isArray(q) ? q : [q];
+          res.setHeader('content-type', 'application/json');
+          res.end(JSON.stringify({ translatedText: list.map(t => ({ 'Bienvenidos a la clase': 'Welcome to the class' }[t] || 'EN?(' + t + ')')), detectedLanguage: list.map(() => ({ language: 'es' })) }));
+        });
+      });
+      const es = http.createServer((req, res) => { res.setHeader('content-type', 'text/html; charset=utf-8'); res.end('<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Clase</title></head><body><main><h1>Bienvenidos a la clase</h1></main></body></html>'); });
+      await new Promise(r => tr.listen(0, '127.0.0.1', r));
+      await new Promise(r => es.listen(0, '127.0.0.1', r));
+      const trBase = 'http://127.0.0.1:' + tr.address().port, esBase = 'http://127.0.0.1:' + es.address().port;
+      const trPage = await browser.newPage();
+      trPage.on('pageerror', e => errors.push('translate: ' + e.message));
+      await trPage.goto(esBase + '/');
+      const trTab = await ext0.evaluate(async b => (await chrome.tabs.query({})).find(t => (t.url || '').startsWith(b)).id, esBase);
+      await ext0.evaluate(async (id, u) => {
+        await chrome.storage.sync.set({ translateProvider: 'libretranslate', translateUrl: u, translateTo: 'en' });
+        chrome.extension.getBackgroundPage().translateCommand(await chrome.tabs.get(id), { type: 'kt-page' });
+      }, trTab, trBase);
+      const got = await waitFor(() => trPage.evaluate(() => document.querySelector('h1').textContent === 'Welcome to the class'), 15000);
+      check('Translate this page works in Firefox: the text is translated in place', !!got, await trPage.evaluate(() => document.querySelector('h1').textContent));
+      const banner = await trPage.evaluate(() => { const h = document.getElementById('kt-host'); return h && h.shadowRoot ? h.shadowRoot.querySelector('.box').innerText : null; });
+      check('…and the banner says what it did (the language was found without help from the translator)', /Translated from Spanish to English/.test(banner || ''), banner);
+      const det = await ext0.evaluate(() => chrome.extension.getBackgroundPage().ktDetect('Esta es una página de prueba para ver si se detecta el idioma correctamente en el navegador.', ''));
+      check('the browser\'s own language detector answers in Firefox', /^es/.test(det), det);
+      await trPage.close();
+      tr.close(); es.close();
+    }
+
     // ----- Save page
     const save = await browser.newPage();
     save.on('pageerror', e => errors.push('save: ' + e.message));

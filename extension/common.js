@@ -16,7 +16,13 @@ const KR_DEFAULTS = {
   // Sealed captures
   capSign: false, capTimestamp: false, tsaUrl: 'https://freetsa.org/tsr', capShot: true,
   // Screenshots
-  shotAutoCopy: false             // copy each new screenshot to the clipboard as soon as it is taken
+  shotAutoCopy: false,            // copy each new screenshot to the clipboard as soon as it is taken
+  // Translation. Nothing is translated, or sent anywhere, until a translator is chosen and allowed in Settings.
+  // (The translator's API key, if it has one, is kept in storage.local so it never syncs between devices.)
+  translateProvider: 'libretranslate',   // 'libretranslate' (your own server) | 'google' (online)
+  translateUrl: '',
+  translateTo: 'en',
+  translateRead: false            // translate a page that isn't in your language before reading it aloud
 };
 // Turns "copy each new screenshot to the clipboard automatically" on or off. Switching it on asks for the optional
 // clipboard permission, so call it straight from a click. -> the value now in force (false if the permission was refused).

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "PageMate",
-  "version": "1.9.2",
-  "description": "Read pages aloud with your own Kokoro server, save them as PDF/Word/Markdown, download course media, keep study notes, and investigate: lookups, archives, screenshots and sealed evidence.",
+  "version": "1.10.0",
+  "description": "Read pages aloud with your own Kokoro server, translate pages and selections, save them as PDF/Word/Markdown, download course media, keep study notes, and investigate: lookups, archives, screenshots and sealed evidence.",
   "permissions": [
     "activeTab",
     "scripting",
@@ -105,6 +105,9 @@
     },
     "all-notes": {
       "description": "Open All my notes"
+    },
+    "translate-page": {
+      "description": "Translate the selection, or this page"
     }
   },
   "minimum_chrome_version": "116",

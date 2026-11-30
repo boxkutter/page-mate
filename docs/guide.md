@@ -3,7 +3,7 @@
 Everything PageMate can do, feature by feature. New here? Read the [quick start](../README.md#quick-start) first. To install, see
 [installing](install.md); for what it reads and sends, see [privacy and permissions](privacy.md).
 
-**Contents:** [The toolbox and reading aloud](#the-toolbox-and-reading-aloud) · [Settings](#settings) · [Save a page as a document](#save-a-page-as-a-document) ·
+**Contents:** [The toolbox and reading aloud](#the-toolbox-and-reading-aloud) · [Settings](#settings) · [Translate](#translate-text-and-pages) · [Save a page as a document](#save-a-page-as-a-document) ·
 [Notes](#notes-highlight-annotate-export-as-markdown) · [Capture & seal](#capture--seal-evidence) · [Web page with playable videos](#web-page-with-playable-videos) ·
 [Download images](#download-images) · [audio](#download-audio) · [video](#download-a-video) · [Investigate](#investigate) · [Screenshots](#screenshots) ·
 [Record the screen](#record-the-screen) · [Share](#share) · [Firefox and other systems](#firefox-chrome-edge-and-the-three-systems) ·
@@ -53,10 +53,49 @@ Open Settings from the right-click menu on the toolbar icon (*Options*), or the 
    and whether PageMate notices video addresses as pages load.
 5. **Notes**: whether your highlights come back automatically on pages you have annotated.
 6. **Investigating, screenshots and evidence**: copying each screenshot automatically, noting each page's response headers (memory only), your own lookup links,
-   the **trusted-timestamp server** (with presets) and the **signing key** for sealed captures.
-7. **Sharing**: your Mastodon server, default hashtags, and removing tracking codes from shared links.
+   the **trusted-timestamp server** (with presets), the **signing key** for sealed captures, and **Sharing** (your Mastodon server, default hashtags,
+   removing tracking codes from shared links).
+7. **Translation**: which translator to use, its address and key, the language to translate into, and whether to translate before reading aloud.
 
 Changes apply straight away. The settings page also has a short how-to list.
+
+## Translate text and pages
+
+Translation is optional. Until you choose a translator in Settings (*7. Translation*), nothing is translated and nothing is sent anywhere.
+
+**Choose a translator**
+
+- **LibreTranslate** (private, recommended): a server you run, for example `docker run -p 5000:5000 libretranslate/libretranslate`. Enter its address
+  (`http://localhost:5000`), add an API key only if it needs one (the key stays in this browser and is not synced), and click **Allow and test**:
+  the browser asks for access to that one address, and PageMate translates a test sentence. Any translator with the same `/translate` API works.
+  It must support automatic source-language detection (`"source": "auto"`), which current LibreTranslate releases do.
+- **Google Translate** (online): no setup beyond **Allow and test**, but every word you translate is **sent to Google**. It uses Google's free web
+  endpoint, which isn't an official service: Google may limit it ("limiting requests") or change it. Use LibreTranslate for anything private.
+
+Pick the language to **translate into** (English unless you change it). PageMate tells the translator to work out the original language itself.
+
+**Translate selected text.** Select it, right-click, **Translate selection** (or use the shortcut). A card appears next to the text:
+*Spanish → English*, the translation, and **Copy**, **Read aloud** (speaks the translation with your Kokoro voice) and **Close**. Esc also closes it.
+
+**Translate a page.** Right-click the page or the toolbar icon, **Translate this page**. The visible text is translated first, then the rest, with a
+progress banner and a **Stop** button. The page keeps its layout: links, formatting and buttons stay where they are, and only the words change.
+Code, form fields and anything marked `translate="no"` or `class="notranslate"` are left alone. Afterwards the banner says what was done and offers
+**Show original** / **Show translation**; choosing **Translate this page** again does the same switch. Text the page adds later (feeds, single-page
+apps) is translated as it appears. If the page is already in your language, PageMate says so and changes nothing. Reload the page to undo everything.
+
+**Shortcut.** *Translate the selection, or this page* has a slot on your browser's shortcuts page (no key by default): with text selected it
+translates the selection, otherwise the page.
+
+**Read a foreign page in English.** Tick *When I read a page aloud that isn't in this language, translate it first*. When you then read a page or a
+selection aloud, PageMate checks its language (the browser's own offline detector, falling back to the page's `lang`). If it differs, the text is
+translated before it goes to the Kokoro server, so an English voice speaks English. The page itself is unchanged and the highlight still follows the
+original paragraphs; the player's footer says *Reading a translation from Spanish*. If the translator can't be reached, nothing is spoken (rather
+than reading foreign text in the wrong voice) and the player says why. The whole page is translated before reading starts, so a long page takes a
+moment (longer on a slow translator); translations are remembered in memory, so reading it again is quick. Keep the target language on English unless
+your Kokoro voice speaks another language.
+
+**Good to know.** Machine translation can be wrong: check anything important. Short fragments (single buttons, menu items) are translated without
+their surroundings and can come out odd. Text inside embedded frames isn't translated. See [privacy](privacy.md#when-you-translate) for what is sent where.
 
 ## Save a page as a document
 
@@ -317,6 +356,9 @@ The same features exist in every browser; these are the differences.
 - **Nothing happens on some pages / the icon shows a red "!"**: browsers don't let extensions run on built-in pages
   (`brave://…`, `about:…`, the Web Store, Mozilla's add-on site, the PDF viewer). Everything else works.
 - **It reads menus or misses text**: select the text you want and use **Read selection aloud**.
+- **"Set up translation first" / translation does nothing**: open Settings → *7. Translation*, choose a translator, and click **Allow and test**. A message
+  such as "Can't reach your translation server" means the address is wrong or the server is off; "limiting requests" (Google) means to wait or use LibreTranslate.
+- **A page in another language sounds like gibberish when read aloud**: the voice is reading the original words. Turn on *translate it first* in the translation settings.
 - **After updating the files**: click the reload arrow on the extension card in `brave://extensions` (Firefox: load the add-on again in `about:debugging`).
   Pages that were already open keep working; open the toolbox and choose **Read aloud** (or press Alt+Shift+R) to bring the player back.
 - **Reading stopped after following a link to another site**: the extension only gets access to the site you
@@ -324,6 +366,6 @@ The same features exist in every browser; these are the differences.
 
 ## Privacy
 
-Short version: page text goes only to the Kokoro server address you set; saving, notes, screenshots, recording, investigating and sealing
+Short version: page text goes only to the Kokoro server address you set (and, if you turn translation on, only to the translator you choose); saving, notes, screenshots, recording, investigating and sealing
 all happen in your browser; lookups, archives and share buttons are links you click. The full list of what is read, what leaves your
 browser and why each permission is requested is in **[privacy and permissions](privacy.md)**.

@@ -79,7 +79,8 @@
     ['Look up', 'L', 'lookup'],
     ['Archive this page', 'A', 'archive'],
     ['Share this page', 'H', 'share'],
-    ['All my notes', 'O', 'all-notes']
+    ['All my notes', 'O', 'all-notes'],
+    ['Translate the selection, or this page', '', 'translate-page']
   ];
 
 

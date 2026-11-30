@@ -2,6 +2,19 @@
 
 All notable changes to PageMate. (Versions before the rename were called "Kokoro Page Reader".)
 
+## 1.10.0
+- New: **translation.** Right-click selected text → **Translate selection** for a card with the translation (with **Copy** and **Read aloud**), or right-click
+  a page (or the toolbar icon) → **Translate this page** to translate it in place: layout, links and buttons stay as they are, **Show original** switches
+  back, and text the page adds later is translated too. A shortcut slot, *Translate the selection, or this page*, is in the browser's shortcuts page.
+- New: **translate before reading aloud.** With *When I read a page aloud that isn't in this language, translate it first* ticked, a page or selection in
+  another language is translated before it goes to the Kokoro server, so an English voice reads English. The page's language is detected offline by the
+  browser; a translator that is down means nothing is spoken rather than the wrong language.
+- New: **bring your own translator**, in Settings → *7. Translation*: a **LibreTranslate** server you run (or any server with the same `/translate` API), or
+  **Google Translate** online. Nothing is translated or sent anywhere until you choose one; choosing Google says plainly that the text goes to Google. The
+  browser is asked for access to that one address only, and an API key stays in this browser (not synced).
+- Docs: README, user guide and privacy page describe translation, what is sent where, and its limits. New tests cover the translators (against fake
+  servers), batching, and the whole flow in a real browser.
+
 ## 1.9.2
 - Docs: **README rewritten as a welcome page** (what PageMate does, a quick start, install, everyday use), with the detail moved into new
   **[docs/install.md](docs/install.md)** (every browser and system, updating, uninstalling, building) and **[docs/privacy.md](docs/privacy.md)**

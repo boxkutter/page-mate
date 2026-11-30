@@ -6,7 +6,7 @@ listen to, keep and study from, and gives researchers and investigators a carefu
 It runs in **Firefox** and in **Chrome, Edge, Brave** and other Chromium browsers, on **Windows, macOS and Linux**.
 There is no account, no cloud service and no tracking: everything happens in your browser.
 
-> **Status:** version 1.9.2. PageMate is not in any browser's add-on store yet, so you install it from a download
+> **Status:** version 1.10.0. PageMate is not in any browser's add-on store yet, so you install it from a download
 > ([steps below](#install)). It is covered by automated tests and has had limited real-world use, so if something
 > looks odd, please [tell us](https://github.com/boxkutter/page-mate/issues).
 
@@ -15,6 +15,7 @@ There is no account, no cloud service and no tracking: everything happens in you
 | | |
 |---|---|
 | 🔊 **Read aloud** | Natural voices from a [Kokoro](https://github.com/remsky/Kokoro-FastAPI) text-to-speech server that you run yourself. Start from any paragraph, pause, change speed. |
+| 🌐 **Translate** | Right-click selected text or a whole page to translate it, and optionally have foreign-language pages translated *before* they are read aloud. Uses a [LibreTranslate](https://libretranslate.com) server you run yourself, or Google Translate if you choose it. |
 | 📄 **Save pages** | A clean **PDF**, an editable **Word** file, **Markdown**, or an **offline web page with playable videos**. Menus and cookie banners are left out. |
 | 🎬 **Download media** | Videos (including HLS streams, converted to MP4), audio and images from pages you are entitled to keep: your courses, lectures and own content. |
 | 🖍️ **Notes** | Highlight text and add notes that stay attached to the exact words. Export to Markdown, Word or PDF, with citations (APA, MLA, Chicago), Anki flashcards and video timestamps. |
@@ -23,7 +24,7 @@ There is no account, no cloud service and no tracking: everything happens in you
 | 🔒 **Capture & seal** | Package a page, screenshot or recording with a SHA-256 fingerprint of every file and a chain-of-custody record, optionally **signed** and with an independent **trusted timestamp** that anyone can check with `openssl`. |
 | 📣 **Share** | Send a page or quote to X, Bluesky, Mastodon, Reddit and more, with tracking codes removed. Nothing is posted for you. |
 
-Everything except reading aloud works with no server and no setup.
+Everything except reading aloud and translating works with no server and no setup.
 
 ## Quick start
 
@@ -96,6 +97,32 @@ computer or home server (see that project for current images, GPU versions and o
 
 Page text goes **only to that address**: there is no PageMate server.
 
+## Set up translation
+
+Translation is optional and **off until you choose a translator** in Settings (section *7. Translation*). There are two choices:
+
+- **LibreTranslate, on your own computer or server (private).** For example:
+
+  ```bash
+  docker run -p 5000:5000 libretranslate/libretranslate
+  ```
+
+  Type its address (such as `http://localhost:5000`), add an API key only if your server wants one, and click **Allow and test**. Any translator
+  that offers the same `/translate` API works. Page text goes only to that address.
+- **Google Translate, online.** No server and no account, but **everything you translate is sent to Google**, and it uses Google's free web
+  endpoint, which is not an official service and can be slowed or stopped by Google at any time. Fine for casual reading; use LibreTranslate
+  for anything private.
+
+Then choose the language to **translate into** (English by default). To use it:
+
+- **Selected text:** select it → right-click → **Translate selection**. A small card shows the translation, with **Copy** and **Read aloud**.
+- **A whole page:** right-click the page (or the toolbar icon) → **Translate this page**. The text is translated in place, links and layout
+  intact; a banner offers **Show original**. Choose it again to switch back. Text the page adds later is translated too.
+- **Read a foreign page in English:** tick *When I read a page aloud that isn't in this language, translate it first*. PageMate checks the page's
+  language and, if it differs, translates the text before sending it to your Kokoro server, so an English voice never reads foreign text.
+  The page itself isn't changed.
+- **A shortcut:** give *Translate the selection, or this page* a key on your browser's shortcuts page.
+
 ## Everyday use
 
 | I want to… | Do this |
@@ -107,6 +134,7 @@ Page text goes **only to that address**: there is no PageMate server.
 | Save a page as PDF / Word / Markdown | Toolbox → **Save page**, or <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>. |
 | Download a video, audio or images | Toolbox → **Video** / **Audio** / **Images**, or right-click the video or image itself. |
 | Highlight and annotate | Select text → right-click → **Highlight selection**; toolbox → **Notes** for the sidebar. |
+| Translate | Select text → right-click → **Translate selection**; or right-click the page → **Translate this page** (again to go back). |
 | Look something up | Select an address, IP, email, hash, @handle or coordinates → right-click → **Look up “…”**. |
 | Investigate a page | Toolbox → **Investigate** (emails, phones, domains, IPs, hashes, hidden text, site details). |
 | Screenshot or record | Toolbox → **Screenshot** or **Record screen**. |
@@ -130,7 +158,7 @@ Browsers allow only four default keys, so only reading, pausing, saving a page a
 
 ## Privacy in short
 
-- Page text goes **only to the Kokoro server address you enter**. No PageMate server, no account, no analytics.
+- Page text goes **only to the Kokoro server address you enter** and, if you turn translation on, **only to the translator you choose** (your own server, or Google if you pick it). No PageMate server, no account, no analytics.
 - Notes and settings stay in your browser. Saving, screenshots, recording, investigating and sealing all happen locally.
 - PageMate reads a page only when you ask (icon, shortcut or right-click menu).
 - Lookups, archives and share buttons are links you click: the service you open learns what you asked, as if you had typed it there.
@@ -161,6 +189,8 @@ The full picture, with a table of every permission, is in [docs/privacy.md](docs
   computer's or a tab's sound in most setups (the microphone works).
 - **Safari** isn't supported: it needs a conversion with Xcode on a Mac that hasn't been tried.
 - Highlights work in the page itself, not in embedded frames or PDFs.
+- Translation: machine translation can be wrong, so check anything important. Text inside embedded frames, code blocks and form fields isn't translated, and
+  translating a long page before reading it aloud takes a while (longer on a slow self-hosted translator).
 - Video: plain files and HLS (`.m3u8`) streams. Not supported: DRM, live streams, DASH (`.mpd`). Files over about 1.5 GB are too big to convert to MP4 in the browser.
 - Screen recordings are held in memory until saved. Whole-page screenshots are cut off at about 16,000 pixels tall.
 - The Anki export follows Anki's documented format but hasn't been opened in Anki itself; try one small export first.

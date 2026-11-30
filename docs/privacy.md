@@ -5,8 +5,11 @@ it asks for each permission.
 
 ## What stays in your browser
 
-- **Settings** (server address, voice, speed, save options) are kept in your browser's sync storage. If your browser sync is on, the browser
-  itself may copy them to your other devices; PageMate does not.
+- **Settings** (server address, voice, speed, save options, which translator and language) are kept in your browser's sync storage. If your browser
+  sync is on, the browser itself may copy them to your other devices; PageMate does not. A translator's **API key** is the exception: it is kept in
+  this browser's local storage, so it is never synced.
+- **Translations** are remembered in memory only, while the extension's background is running, so that translating or reading the same text again is
+  quick. They are not written to disk.
 - **Notes and highlights** are stored **only in this browser** (local storage). Back them up from *All my notes*.
 - **Saving pages, downloads, screenshots, recordings, sealing and investigating** all run inside your browser. Nothing is uploaded.
 - **Screenshots** filed to Notes are kept in this browser; a screenshot in the viewer is deleted when its tab closes.
@@ -17,15 +20,17 @@ it asks for each permission.
 
 ## When PageMate reads a page
 
-Only when you ask: the toolbar icon, a keyboard shortcut, or a right-click menu entry. If you leave *keep reading* on, it also reads the
-next page in the tab you are already listening to. With the optional "all sites" access, it checks, on each page you open, only whether you
+Only when you ask: the toolbar icon, a keyboard shortcut, or a right-click menu entry (including **Translate selection** and **Translate this page**).
+If you leave *keep reading* on, it also reads the next page in the tab you are already listening to, and if you also turn on *translate before
+reading*, that page's text is translated first. With the optional "all sites" access, it checks, on each page you open, only whether you
 have notes for that exact address (to show your highlights again); pages without notes are left alone.
 
 ## What leaves your browser
 
 | What | Where it goes | When |
 |---|---|---|
-| The text being read | **Only** the Kokoro server address you typed in Settings | While you listen |
+| The text being read | **Only** the Kokoro server address you typed in Settings. With *translate before reading* on and a page in another language, it is the **translation** that goes there | While you listen |
+| Text to translate (a selection, a page, or a page you are about to read) | **Only** the translator you chose in Settings: your own LibreTranslate server, or **Google Translate** if you picked it. Nothing is translated or sent until you choose one. See [When you translate](#when-you-translate) | When you translate, or read with translation on |
 | Lookups, archive and share buttons | The service whose link you click opens in a new tab, and learns what you searched for, as if you had typed it there | When you click |
 | *List saved copies* / *Save now* | archive.org (the Internet Archive) | When you click them |
 | A trusted timestamp | The time-stamping authority you chose receives **only the SHA-256 fingerprint** of the manifest, never the page | When you tick the option and seal |
@@ -33,6 +38,18 @@ have notes for that exact address (to show your highlights again); pages without
 | Downloading a video, images or audio | The site that hosts them (as your browser would if you played or opened them) | When you download |
 
 Nothing else is sent anywhere. There is no remote code, no telemetry and no update check of PageMate's own.
+
+## When you translate
+
+- **LibreTranslate (or a compatible server you run):** the text, and the API key if you set one, go to that address and nowhere else. If the server
+  is on your own computer or network, the text never leaves it.
+- **Google Translate:** the text goes to Google (`translate.googleapis.com`) over HTTPS, exactly as if you had pasted it into translate.google.com.
+  No Google account or key is involved, and PageMate sends nothing else, but Google can see and log what you send. This is the free web endpoint,
+  not Google's paid API. Don't use it for anything private; use your own server for that.
+- Only the **text** is sent: never the page's address, your cookies or your notes. For a page, it is the visible words, a few at a time.
+- The page's language is detected inside your browser (its own offline detector). Nothing is sent to find that out.
+- Choosing **Allow and test** asks the browser for access to the one translator address (not all sites). Remove it any time from the browser's
+  extension settings; PageMate then says translation isn't set up.
 
 ## Permissions
 
@@ -57,6 +74,7 @@ Optional (asked for when you first need them, never at install):
 | `tabs` | You switch on the **Trail** | Read the address and title of pages as they load, for the log |
 | `clipboardWrite` | You tick **Copy each new screenshot automatically** | Put the picture on the clipboard |
 | Your Kokoro server's address | You click **Connect** in Settings | Send it the text to read |
+| Your translation server's address, or `translate.googleapis.com` | You click **Allow and test** in the translation settings | Send it the text to translate |
 | A timestamp server, archive.org, a media host | You use that feature | Reach that one address |
 
 Each optional permission can be removed at any time from the browser's extension settings. PageMate asks for exactly the address it needs

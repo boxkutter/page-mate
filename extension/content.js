@@ -52,6 +52,10 @@
   let tick = 0;
   let lastUrl = urlNoHash();
   let navToken = 0;
+  let translateRead = false;   // setting: translate a page that isn't in the person's language before reading it
+  let translateToken = 0;      // changes whenever a pending translation should be abandoned
+  let translationNote = '';    // "Reading a translation from French." while that is what is being read
+  const DEFAULT_HINT = 'Alt+click a paragraph (or use ⌖) to read from there.';
   const frameDocs = new Set();
   const listenedDocs = new WeakSet();
   const cleanups = [];
@@ -272,7 +276,7 @@
     blockList.forEach((b, bi) => {
       let fast = bi === fastBlock;
       let buf = '';
-      const lines = b.text.split('\n').map(l => l.trim()).filter(hasWords);
+      const lines = (b.tr != null ? b.tr : b.text).split('\n').map(l => l.trim()).filter(hasWords);
       for (let line of lines) {
         if (!END_PUNCT.test(line)) line += '.';
         for (const s of splitSentences(line).flatMap(x => splitLong(x))) {
@@ -493,13 +497,13 @@
     ui.dot.className = 'dot' + (state === 'busy' ? ' busy' : state === 'err' ? ' err' : state === 'idle' ? ' idle' : '');
   }
 
-  function showMsg(text, settingsLink = false) {
+  function showMsg(text, settingsLink = false, section) {
     if (!ui) return;
     ui.msg.textContent = text || '';
     if (text && settingsLink) {
       const a = document.createElement('a');
       a.textContent = 'Open settings';
-      a.addEventListener('click', () => send({ type: 'kr-open-options' }));
+      a.addEventListener('click', () => send({ type: 'kr-open-options', section }));
       ui.msg.append(' ', a);
     }
     ui.msg.classList.toggle('show', !!text);
@@ -618,6 +622,71 @@
     } catch (_) {}
   }
 
+  // ---------- reading a translation ----------
+  // When the setting is on and the text isn't in the person's language, each block gets a translation (b.tr) and that is
+  // what is spoken; the page itself is not changed, and the highlight still follows the original paragraph.
+
+  function setHint(note) {
+    if (ui) ui.hint.textContent = note ? note + ' ' + DEFAULT_HINT : DEFAULT_HINT;
+  }
+
+  function failTranslation(r) {
+    session = null;
+    starting = false;
+    paused = true;
+    setPlayIcon(false);
+    setStatus(r && r.setup ? 'Not set up' : 'Error', 'err');
+    showMsg((r && r.error) || 'Couldn’t translate this page.', !!(r && r.setup), 'translation');
+  }
+
+  // items: [{ text }]; from: the first one that will be read. -> false if reading must not go ahead.
+  async function translateItems(items, from, token) {
+    const sample = items.slice(from).map(b => b.text).join(' ').replace(/\s+/g, ' ').slice(0, 2500);
+    const chk = await send({ type: 'kt-check', sample, htmlLang: document.documentElement.lang || '' });
+    if (token !== translateToken || dead) return false;
+    if (!chk || !chk.ok) { failTranslation(chk); return false; }
+    if (chk.same) return true;                        // already in the person's language: read it as it is
+    const flat = [], spans = [];
+    for (const b of items) {
+      const lines = b.text.split('\n').map(l => l.trim()).filter(Boolean);
+      spans.push([flat.length, lines.length]);
+      flat.push(...lines);
+    }
+    const r = await KTClient.translate(flat, {
+      isCancelled: () => token !== translateToken || dead,
+      onProgress: p => { if (token === translateToken) setStatus('Translating ' + Math.round(p * 100) + '%', 'busy'); }
+    });
+    if (token !== translateToken || dead) return false;
+    if (!r.ok) { if (!r.cancelled) failTranslation(r); return false; }
+    items.forEach((b, i) => { const [a, n] = spans[i]; if (n) b.tr = r.texts.slice(a, a + n).join('\n'); });
+    translationNote = 'Reading a translation' + ((r.detectedName || chk.langName) ? ' from ' + (r.detectedName || chk.langName) : '') + '.';
+    return true;
+  }
+
+  // Runs `go` once the items are ready to read: at once, or after translating them when that is switched on.
+  function whenReadable(items, from, go) {
+    const token = ++translateToken;
+    const run = () => {
+      translationNote = '';
+      if (!translateRead || typeof KTClient === 'undefined' || !items.length) { setHint(''); go(); return; }
+      if (!open) openPlayer();
+      session = null;
+      chunks = [];
+      paused = true;
+      setPlayIcon(false);
+      showMsg('');
+      setStatus('Translating…', 'busy');
+      translateItems(items, from, token).then(ok => {
+        if (!ok || token !== translateToken || dead || !open) return;
+        setHint(translationNote);
+        go();
+      });
+    };
+    // The setting is read when this script starts; in the first few milliseconds it may not have arrived yet.
+    if (settingsLoaded) run();
+    else settingsReady.then(() => { if (token === translateToken && !dead) run(); });
+  }
+
   // Sends the current chunks to the audio engine and starts at `index`.
   async function begin(index, { paused: startPaused = false } = {}) {
     if (dead) { orphaned(); return; }
@@ -660,14 +729,18 @@
       return false;
     }
     const startBlock = fromBlock == null ? firstVisibleBlock() : fromBlock;
-    chunks = buildChunks(blocks, startBlock);
-    const ci = chunks.findIndex(c => c.block >= startBlock);
-    begin(ci < 0 ? 0 : ci, opts);
+    whenReadable(blocks, startBlock, () => {
+      chunks = buildChunks(blocks, startBlock);
+      const ci = chunks.findIndex(c => c.block >= startBlock);
+      begin(ci < 0 ? 0 : ci, opts);
+    });
     return true;
   }
 
   // Reads a list of ready-made sentences (used for "read my notes aloud"); nothing on the page is highlighted.
   function startText(list) {
+    translateToken++;
+    setHint('');
     useBlocks([], 'selection');
     const joined = list.join('\n');
     chunks = buildChunks([{ text: joined }], 0).map(c => ({ ...c, block: -1 }));
@@ -683,9 +756,12 @@
     const el = anc && (anc.nodeType === 1 ? anc : anc.parentElement);
     useBlocks(el ? [{ el, range, text }] : [], 'selection');
     if (!el) range = null;
-    chunks = buildChunks([{ text }], 0).map(c => ({ ...c, block: range ? 0 : -1 }));
-    if (!chunks.length) return;
-    begin(0);
+    const item = blocks[0] || { text };
+    whenReadable([item], 0, () => {
+      chunks = buildChunks([item], 0).map(c => ({ ...c, block: range ? 0 : -1 }));
+      if (!chunks.length) return;
+      begin(0);
+    });
   }
 
   // Audio engine lost our session (or never got it): restart from our own position.
@@ -755,6 +831,7 @@
   }
 
   function hidePlayer() {
+    translateToken++;
     session = null;
     starting = false;
     open = false;
@@ -857,9 +934,11 @@
     const bi = blockIndexAt(e, list);
     if (bi < 0) return false;
     useBlocks(list, 'page');
-    chunks = buildChunks(blocks, bi);
-    const ci = chunks.findIndex(c => c.block === bi);
-    begin(ci < 0 ? 0 : ci);
+    whenReadable(blocks, bi, () => {
+      chunks = buildChunks(blocks, bi);
+      const ci = chunks.findIndex(c => c.block === bi);
+      begin(ci < 0 ? 0 : ci);
+    });
     return true;
   }
 
@@ -885,7 +964,7 @@
       ui.pick.classList.toggle('on', pickMode);
       ui.hint.textContent = pickMode
         ? 'Click the paragraph to read from. Esc cancels.'
-        : 'Alt+click a paragraph (or use ⌖) to read from there.';
+        : (translationNote ? translationNote + ' ' : '') + DEFAULT_HINT;
     }
   }
 
@@ -1025,7 +1104,13 @@
     if (area !== 'sync') return;
     if (changes.speed) { speed = Number(changes.speed.newValue) || 1; setSpeedLabel(); }
     if (changes.autoContinue) autoContinue = !!changes.autoContinue.newValue;
+    if (changes.translateRead) translateRead = !!changes.translateRead.newValue;
   };
+  let settingsLoaded = false;
+  const settingsReady = (async () => {
+    try { translateRead = !!(await chrome.storage.sync.get({ translateRead: false })).translateRead; } catch (_) {}
+    settingsLoaded = true;
+  })();
   try { chrome.storage.onChanged.addListener(onStorage); } catch (_) {}
 
   const onMessage = (msg, _sender, sendResponse) => {
