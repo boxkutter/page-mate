@@ -313,6 +313,13 @@ Reloading the viewer is fine.
 
 ## Record the screen
 
+**Camera and voice (for teaching).** Open the **Recorder window** (button in the box, or the *Record screen* shortcut) and pick **What to record**:
+*Screen*, **Screen + camera in a corner**, *Camera only*, or *Microphone only (sound)*. With *Screen + camera* the whole screen is recorded and your
+camera appears as a circle or square in the corner you pick (small, medium or large), so you can narrate while showing the screen and mouse moves. Tick
+**Include my microphone** to be heard; it is mixed with any tab sound. The browser asks to use the camera and microphone the first time. Camera and
+screen are combined into one picture while recording (the separate pictures are not kept), and the recording's details file says so. If the camera
+can't be used, a screen recording carries on without it.
+
 Choose the **Record** icon in the toolbox (or press **E** in it, or use the right-click menu / a shortcut). The icons are **replaced by the
 recorder, right in the small box**: tick the options, press **Start recording**, and the browser's own picker asks what to share: a whole
 screen, one window or one tab. Pick a **tab** to capture its sound too. Options: screen/tab sound, **microphone** (mixed into the same track;

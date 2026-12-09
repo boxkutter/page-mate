@@ -2,6 +2,14 @@
 
 All notable changes to PageMate. (Versions before the rename were called "Kokoro Page Reader".)
 
+## Unreleased
+- New: **the recorder can now record your camera and microphone**, not just the screen. In the Recorder window, *What to record* offers **Screen**,
+  **Screen + camera in a corner**, **Camera only** and **Microphone only (sound)**. With *Screen + camera* the whole screen is recorded with your camera
+  as a circle or square in the corner you choose (small, medium or large), so you can narrate while showing the screen and the mouse, for teaching. Tick
+  *Include my microphone* to be heard (mixed with any tab sound). Your choices are remembered. The two pictures are combined in the browser while
+  recording, and `recording-info.json` says so. Nothing is uploaded and no new permission is needed (the browser asks for the camera and microphone).
+  The toolbox's small recorder is unchanged: use **Recorder window** for camera and voice.
+
 ## 1.12.0
 - Faster on long pages: **translating a page now works on what is near the screen** (about a screenful either side) and translates the rest as you scroll
   towards it, instead of the whole page up front. Short remainders are just translated straight away. *Show original* / *Show translation* work as before.

@@ -18,6 +18,20 @@ check('stopping while paused counts the pause', c2.activeMs(9999) === 1000 && c2
 check('fmtClock', R.fmtClock(0) === '0:00' && R.fmtClock(65000) === '1:05' && R.fmtClock(3725000) === '1:02:05');
 check('fileBase is safe and stamped', R.fileBase('A/B: "C"?', new Date('2026-11-09T10:11:12.345Z')) === 'Recording - A B C - 20261109T101112Z' && R.fileBase('', new Date(0)).startsWith('Recording - recording'));
 const info = R.buildInfo({ startedAt: Date.parse('2026-11-09T10:00:00Z'), stoppedAt: Date.parse('2026-11-09T10:01:05Z'), activeMs: 62500, pausedMs: 2500, pauses: 1, fileName: 'r.webm', mime: 'video/webm', size: 1234, width: 1280, height: 720, frameRate: 30, bitrate: 2500000, surface: 'browser', pageUrl: 'https://x.test/', pageTitle: 'T', systemAudio: true, microphone: false, userAgent: 'UA' });
+check('pickAudioMime / extFor for sound-only recordings', R.pickAudioMime(() => true).mime === 'audio/webm;codecs=opus' && R.pickAudioMime(t => /^audio\/mp4/.test(t), 'mp4').format === 'mp4' && R.pickAudioMime(() => false) === null && R.extFor('audio/mp4;codecs=mp4a.40.2') === 'm4a' && R.extFor('audio/webm') === 'webm');
+check('modeParts', JSON.stringify(R.modeParts('screencam')) === '{"screen":true,"camera":true,"micOnly":false}' && R.modeParts('cam').screen === false && R.modeParts('audio').micOnly === true && R.modeParts('screen').camera === false);
+{
+  const a = R.overlayLayout(1920, 1080, { w: 1280, h: 720 }, { corner: 'br', size: 'm', shape: 'circle' });
+  check('camera corner: bottom right, a quarter of the short side, centred crop of the camera, inside the picture', a.d === 270 && a.x + a.d < 1920 && a.y + a.d < 1080 && a.x > 1920 / 2 && a.y > 1080 / 2 && a.side === 720 && a.sx === 280 && a.sy === 0 && a.shape === 'circle', JSON.stringify(a));
+  const b = R.overlayLayout(1920, 1080, { w: 480, h: 640 }, { corner: 'tl', size: 'l', shape: 'square' });
+  check('camera corner: top left, large, square, portrait camera cropped from the middle', b.x === b.y && b.x < 100 && b.d === 356 && b.side === 480 && b.sx === 0 && b.sy === 80 && b.shape === 'square', JSON.stringify(b));
+  const c = R.overlayLayout(800, 600, null, { corner: 'bogus', size: 'bogus', shape: 'bogus' });
+  check('camera corner: bad values fall back to bottom right, medium, circle', c.shape === 'circle' && c.d === 150 && c.x > 400 && c.y > 300);
+  const f = R.fitInside(1000, 500, 500, 500);
+  check('fitInside keeps the shape and centres it', f.w === 500 && f.h === 500 && f.x === 250 && f.y === 0 && R.fitInside(100, 50, 0, 0).w === 100);
+  const i = R.buildInfo({ startedAt: 0, stoppedAt: 1, activeMs: 1, surface: 'monitor', cameraOverlay: { corner: 'br', shape: 'circle', size: 'm' }, microphone: true });
+  check('recording info says the camera was combined into the picture', i.source.kind === 'A whole screen + camera' && i.camera.shown_in_corner === 'br' && /combined into one picture/.test(i.note) && R.buildInfo({ startedAt: 0, stoppedAt: 1, activeMs: 1, surface: 'audio' }).source.kind === 'Microphone only' && R.buildInfo({ startedAt: 0, stoppedAt: 1, activeMs: 1 }).camera === null);
+}
 check('recording info: times, durations, source and audio as reported', info.started_at_utc === '2026-11-09T10:00:00.000Z' && info.recorded_seconds === 62.5 && info.paused_seconds === 2.5 && info.source.kind === 'A browser tab' && info.audio.screen_or_tab_sound === true && info.audio.microphone === false && /no re-encoding/.test(info.note) && R.buildInfo({ startedAt: 0, stoppedAt: 1, activeMs: 1 }).source.kind === 'not reported');
 // ---- the "has alpha" flag Linux players choke on ----
 const buf = (...parts) => Buffer.concat(parts.map(p => Buffer.isBuffer(p) ? p : Buffer.from(p)));

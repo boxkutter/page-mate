@@ -125,6 +125,35 @@ const listFiles = d => { const out = []; const walk = p => { for (const f of fs.
   await sleep(3500);
   check('and no recording starts afterwards', await page.$eval('#idle', e => !e.hidden) && await page.$eval('#live', e => e.hidden));
 
+  // camera and microphone modes (the test browser supplies a fake camera and microphone)
+  const takeOne = async (mode, opts = {}) => {
+    await page.click('#again').catch(() => {});
+    await page.select('#mode', mode);
+    if (opts.mic != null) await page.$eval('#mic', (e, v) => { e.checked = v; }, opts.mic);
+    await page.$eval('#countdown', e => { e.checked = false; });
+    await page.$eval('#sysAudio', e => { e.checked = false; });
+    await page.click('#start');
+    const ok = await waitFor(() => page.$eval('#live', e => !e.hidden).catch(() => false), 15000);
+    if (!ok) return { ok: false, status: await page.$eval('#status', e => e.textContent) };
+    await sleep(1500);
+    await page.click('#stop');
+    await waitFor(() => page.$eval('#done', e => !e.hidden).catch(() => false), 15000);
+    await waitFor(() => page.$eval('#info', e => /[0-9a-f]{64}/.test(e.textContent)), 10000);
+    return { ok: true, info: await page.$eval('#info', e => e.innerText.replace(/\s+/g, ' ')), dims: await page.$eval('#player', v => new Promise(r => { const f = () => r({ w: v.videoWidth, h: v.videoHeight, d: v.duration }); v.readyState >= 1 ? f() : v.addEventListener('loadedmetadata', f, { once: true }); setTimeout(f, 3000); })) };
+  };
+  await page.click('#again').catch(() => {});
+  await page.select('#mode', 'screencam');
+  check('screen + camera: its extra options appear', await page.$eval('#camOpts', e => !e.hidden));
+  await page.select('#camShape', 'square'); await page.select('#camCorner', 'tl');
+  const sc = await takeOne('screencam', { mic: true });
+  check('screen + camera + mic records one video', sc.ok && /Length\s+0:0[1-3]/.test(sc.info) && /microphone/.test(sc.info) && /camera/i.test(sc.info) && sc.dims.w > 0, sc.ok ? sc.info.slice(0, 200) : sc.status);
+  const cam = await takeOne('cam', { mic: false });
+  check('camera only records a video of the camera', cam.ok && cam.dims.w > 0 && /Camera/.test(cam.info) && /Sound\s+none/.test(cam.info), cam.ok ? cam.info.slice(0, 160) : cam.status);
+  const au = await takeOne('audio');
+  check('microphone only records sound', au.ok && /Microphone only/.test(au.info) && /Sound\s+microphone/.test(au.info) && !au.dims.w, au.ok ? au.info.slice(0, 160) : au.status);
+  check('microphone only: the camera and screen options are hidden', await page.$eval('#camOpts', e => e.hidden) && await page.$eval('#sysRow', e => e.hidden) && await page.$eval('#micRow', e => e.hidden));
+  await page.select('#mode', 'screen');
+
   check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   await browser.close();
   console.log(failed ? '\n' + failed + ' FAILED' : '\nAll record tests passed');

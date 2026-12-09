@@ -12,7 +12,46 @@
     }
     return null;
   }
-  const extFor = mime => (/mp4/.test(mime) ? 'mp4' : 'webm');
+  // Sound-only recordings (narration with no picture).
+  const AUDIO_CANDIDATES = {
+    webm: ['audio/webm;codecs=opus', 'audio/webm'],
+    mp4: ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4']
+  };
+  function pickAudioMime(isSupported, want = 'webm') {
+    for (const fmt of want === 'mp4' ? ['mp4', 'webm'] : ['webm', 'mp4']) {
+      const m = AUDIO_CANDIDATES[fmt].find(t => { try { return isSupported(t); } catch (_) { return false; } });
+      if (m) return { mime: m, format: fmt };
+    }
+    return null;
+  }
+  const extFor = mime => (/^audio\/mp4/.test(mime) ? 'm4a' : /mp4/.test(mime) ? 'mp4' : 'webm');
+
+  // What to record. 'screen', 'screencam' (screen with the camera in a corner), 'cam', 'audio' (microphone only).
+  const MODES = ['screen', 'screencam', 'cam', 'audio'];
+  const modeParts = mode => ({ screen: mode === 'screen' || mode === 'screencam', camera: mode === 'screencam' || mode === 'cam', micOnly: mode === 'audio' });
+
+  // Where the camera picture goes on a canvas of cw x ch when the camera is shown in a corner.
+  // cam: { w, h } the camera's picture size. opt: { corner: 'br'|'bl'|'tr'|'tl', size: 's'|'m'|'l', shape: 'circle'|'square' }.
+  // -> { x, y, d, sx, sy, side, shape }: draw the square (sx, sy, side) of the camera picture into the square (x, y, d).
+  const OVERLAY_SIZES = { s: 0.18, m: 0.25, l: 0.33 };
+  function overlayLayout(cw, ch, cam, opt = {}) {
+    const short = Math.min(cw, ch);
+    const d = Math.max(2, Math.round(short * (OVERLAY_SIZES[opt.size] || OVERLAY_SIZES.m)));
+    const margin = Math.round(short * 0.03);
+    const corner = ['br', 'bl', 'tr', 'tl'].includes(opt.corner) ? opt.corner : 'br';
+    const x = corner[1] === 'r' ? cw - d - margin : margin;
+    const y = corner[0] === 'b' ? ch - d - margin : margin;
+    const w = (cam && cam.w) || d, h = (cam && cam.h) || d;
+    const side = Math.min(w, h);
+    return { x, y, d, sx: Math.round((w - side) / 2), sy: Math.round((h - side) / 2), side, shape: opt.shape === 'square' ? 'square' : 'circle' };
+  }
+
+  // Fits a picture of vw x vh inside cw x ch without stretching it. -> { x, y, w, h }
+  function fitInside(cw, ch, vw, vh) {
+    if (!(vw > 0 && vh > 0)) return { x: 0, y: 0, w: cw, h: ch };
+    const k = Math.min(cw / vw, ch / vh), w = Math.round(vw * k), h = Math.round(vh * k);
+    return { x: Math.round((cw - w) / 2), y: Math.round((ch - h) / 2), w, h };
+  }
 
   const BITRATES = { low: 1_000_000, medium: 2_500_000, high: 5_000_000, max: 8_000_000 };
   const bitrateFor = preset => BITRATES[preset] || 0;   // 0 = let the browser decide
@@ -99,7 +138,7 @@
     };
   }
 
-  const SURFACES = { monitor: 'A whole screen', window: 'One window', browser: 'A browser tab' };
+  const SURFACES = { monitor: 'A whole screen', window: 'One window', browser: 'A browser tab', camera: 'Camera', audio: 'Microphone only' };
 
   // The facts stored next to a recording. Everything here is what the browser reported; nothing is guessed.
   function buildInfo(x) {
@@ -111,15 +150,16 @@
       pauses: x.pauses || 0,
       file: { name: x.fileName, type: x.mime, bytes: x.size },
       video: { width: x.width || null, height: x.height || null, frame_rate: x.frameRate || null, bits_per_second: x.bitrate || null },
-      source: { kind: SURFACES[x.surface] || x.surface || 'not reported', started_from_page: x.pageUrl || '', page_title: x.pageTitle || '' },
+      source: { kind: (SURFACES[x.surface] || x.surface || 'not reported') + (x.cameraOverlay ? ' + camera' : ''), started_from_page: x.pageUrl || '', page_title: x.pageTitle || '' },
       audio: { screen_or_tab_sound: !!x.systemAudio, microphone: !!x.microphone },
+      camera: x.cameraOverlay ? { shown_in_corner: x.cameraOverlay.corner, shape: x.cameraOverlay.shape, size: x.cameraOverlay.size } : (x.surface === 'camera' ? { full_picture: true } : null),
       adjustments: x.adjustments || [],
-      note: 'Recorded in the browser with MediaRecorder; the file is what the browser produced (no re-encoding)' + ((x.adjustments || []).length ? ', except for the header adjustment listed above, which leaves the picture and sound data untouched' : '') + '. WebM files from browsers often lack a duration header, so some players show no length or cannot jump around; the recorded duration above is measured.',
+      note: 'Recorded in the browser with MediaRecorder; the file is what the browser produced (no re-encoding)' + ((x.adjustments || []).length ? ', except for the header adjustment listed above, which leaves the picture and sound data untouched' : '') + '.' + (x.cameraOverlay ? ' The screen and the camera were combined into one picture by the browser while recording; the separate screen and camera pictures were not kept.' : '') + ' WebM files from browsers often lack a duration header, so some players show no length or cannot jump around; the recorded duration above is measured.',
       browser: x.userAgent || ''
     };
   }
 
-  const api = { pickMime, extFor, bitrateFor, clock, fmtClock, fileBase, buildInfo, findAlphaMode, fixWebm, SURFACES, CANDIDATES };
+  const api = { pickMime, pickAudioMime, MODES, modeParts, overlayLayout, fitInside, extFor, bitrateFor, clock, fmtClock, fileBase, buildInfo, findAlphaMode, fixWebm, SURFACES, CANDIDATES };
   root.KORecord = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof self !== 'undefined' ? self : globalThis);

@@ -6,7 +6,7 @@
   const params = new URLSearchParams(location.search);
   const tabId = Number(params.get('tab')) || null;
   const WARN_BYTES = 1.5 * 1024 * 1024 * 1024;
-  const st = { stream: null, mic: null, ctx: null, rec: null, chunks: [], bytes: 0, clock: null, timer: null, blob: null, meta: null, url: '', sha: '', countTimer: null, source: { url: '', title: '' } };
+  const st = { stream: null, mic: null, ctx: null, compose: null, primary: null, mode: 'screen', rec: null, chunks: [], bytes: 0, clock: null, timer: null, blob: null, meta: null, url: '', sha: '', countTimer: null, source: { url: '', title: '' } };
 
   const setStatus = (t, k) => { $('status').textContent = t || ''; $('status').className = 'status' + (k ? ' ' + k : ''); };
   const mb = n => n < 1048576 ? Math.round(n / 1024) + ' KB' : (n / 1048576).toFixed(n < 104857600 ? 1 : 0) + ' MB';
@@ -21,46 +21,154 @@
   }
 
   function cleanupStreams() {
+    if (st.compose) { st.compose.stop(); st.compose = null; }
+    $('livePreview').srcObject = null;
     for (const s of [st.stream, st.mic]) if (s) for (const t of s.getTracks()) { t.onended = null; t.stop(); }
     if (st.ctx) st.ctx.close().catch(() => {});
     st.stream = st.mic = st.ctx = null;
   }
 
+  // ---------- what to record ----------
+  const OPT_KEY = 'ko:recWin';
+  const optIds = ['mode', 'camCorner', 'camShape', 'camSize'];
+  function syncMode() {
+    const p = R.modeParts($('mode').value);
+    $('camOpts').hidden = !(p.camera && p.screen);
+    $('sysRow').hidden = !p.screen;
+    $('micRow').hidden = p.micOnly;
+    $('fpsRow').hidden = $('qualityRow').hidden = p.micOnly;
+    $('idleText').innerHTML = p.micOnly ? 'Press <b>Start recording</b> to record your voice. Your browser will ask to use the microphone.'
+      : p.screen && p.camera ? 'Press <b>Start recording</b>. Your browser will ask what to share (a whole screen, one window or one tab), then to use your camera. The camera shows in a corner of the recording, so you can narrate while you show the screen and move the mouse. Tick <b>Include my microphone</b> to be heard.'
+      : p.camera ? 'Press <b>Start recording</b>. Your browser will ask to use your camera. Tick <b>Include my microphone</b> to be heard.'
+      : 'Press <b>Start recording</b>. Your browser will ask what to share: a whole screen, one window or one tab. Pick a <b>tab</b> to also capture its sound.';
+  }
+  async function initOptions() {
+    try {
+      const saved = (await chrome.storage.local.get(OPT_KEY))[OPT_KEY] || {};
+      for (const id of optIds) if (saved[id] && [...$(id).options].some(o => o.value === saved[id])) $(id).value = saved[id];
+      if (typeof saved.mic === 'boolean') $('mic').checked = saved.mic;
+    } catch (_) {}
+    const save = () => { try { chrome.storage.local.set({ [OPT_KEY]: { ...Object.fromEntries(optIds.map(id => [id, $(id).value])), mic: $('mic').checked } }); } catch (_) {} };
+    for (const id of [...optIds, 'mic']) $(id).addEventListener('change', () => { save(); syncMode(); });
+    syncMode();
+  }
+
+  // Draws the screen with the camera in a corner onto a canvas and records that. The timer runs in a worker because a page in the
+  // background (you are teaching from another window) would otherwise get its timers slowed to about once a second.
+  async function makeCompositor(screenTrack, camTrack, opt, fps) {
+    const vid = track => { const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.srcObject = new MediaStream([track]); return v; };
+    const sv = vid(screenTrack), cv = vid(camTrack);
+    await Promise.all([sv, cv].map(v => new Promise(res => { const done = () => res(); v.addEventListener('loadedmetadata', done, { once: true }); setTimeout(done, 4000); v.play().catch(() => {}); })));
+    const ss = screenTrack.getSettings();
+    const canvas = document.createElement('canvas');
+    canvas.width = (sv.videoWidth || ss.width || 1280) & ~1; canvas.height = (sv.videoHeight || ss.height || 720) & ~1;
+    const ctx = canvas.getContext('2d', { alpha: false });
+    const worker = new Worker('tick-worker.js');
+    const draw = () => {
+      const cw = canvas.width, ch = canvas.height;
+      ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cw, ch);
+      if (sv.videoWidth) { const f = R.fitInside(cw, ch, sv.videoWidth, sv.videoHeight); ctx.drawImage(sv, f.x, f.y, f.w, f.h); }
+      if (cv.videoWidth && camTrack.readyState === 'live') {
+        const L = R.overlayLayout(cw, ch, { w: cv.videoWidth, h: cv.videoHeight }, opt);
+        ctx.save();
+        ctx.beginPath();
+        if (L.shape === 'circle') ctx.arc(L.x + L.d / 2, L.y + L.d / 2, L.d / 2, 0, Math.PI * 2);
+        else if (ctx.roundRect) ctx.roundRect(L.x, L.y, L.d, L.d, L.d * 0.1); else ctx.rect(L.x, L.y, L.d, L.d);
+        ctx.clip();
+        ctx.drawImage(cv, L.sx, L.sy, L.side, L.side, L.x, L.y, L.d, L.d);
+        ctx.restore();
+        ctx.beginPath();   // a thin white ring so the picture stands out from whatever is behind it
+        if (L.shape === 'circle') ctx.arc(L.x + L.d / 2, L.y + L.d / 2, L.d / 2, 0, Math.PI * 2);
+        else if (ctx.roundRect) ctx.roundRect(L.x, L.y, L.d, L.d, L.d * 0.1); else ctx.rect(L.x, L.y, L.d, L.d);
+        ctx.lineWidth = Math.max(2, Math.round(L.d * 0.02)); ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.stroke();
+      }
+    };
+    draw();
+    worker.onmessage = draw;
+    worker.postMessage({ ms: Math.round(1000 / fps) });
+    const stream = canvas.captureStream(fps);
+    return { track: stream.getVideoTracks()[0], width: canvas.width, height: canvas.height, stop() { worker.postMessage({ ms: 0 }); worker.terminate(); for (const t of stream.getTracks()) t.stop(); sv.srcObject = cv.srcObject = null; } };
+  }
+
   async function begin() {
     $('start').disabled = true;
     setStatus('');
+    const mode = $('mode').value, parts = R.modeParts(mode);
+    const wantMic = parts.micOnly || $('mic').checked;
     const want = $('format').value;
-    const pick = R.pickMime(t => MediaRecorder.isTypeSupported(t), want);
-    if (!pick) { setStatus('This browser can’t record video here.', 'err'); $('start').disabled = false; return; }
-    if (pick.format !== want) setStatus('This browser can’t make ' + want.toUpperCase() + ' files, so it will make ' + pick.format.toUpperCase() + '.');
-    let display;
-    try {
-      display = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: Number($('fps').value) } }, audio: $('sysAudio').checked });
-    } catch (e) {
-      setStatus(e && e.name === 'NotAllowedError' ? 'Nothing was shared, so nothing is being recorded.' : 'Couldn’t start: ' + (e && e.message || e), e && e.name === 'NotAllowedError' ? '' : 'err');
-      $('start').disabled = false; return;
+    const pick = parts.micOnly ? R.pickAudioMime(t => MediaRecorder.isTypeSupported(t), want) : R.pickMime(t => MediaRecorder.isTypeSupported(t), want);
+    if (!pick) { setStatus('This browser can’t record ' + (parts.micOnly ? 'sound' : 'video') + ' here.', 'err'); $('start').disabled = false; return; }
+    const notes = [];
+    if (pick.format !== want) notes.push('This browser can’t make ' + want.toUpperCase() + ' files, so it will make ' + pick.format.toUpperCase() + '.');
+    const fps = Number($('fps').value);
+
+    // The screen first: the browser only shows its picker straight after a click, and a camera prompt could take too long.
+    let display = null;
+    if (parts.screen) {
+      try {
+        display = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: fps } }, audio: $('sysAudio').checked });
+      } catch (e) {
+        setStatus(e && e.name === 'NotAllowedError' ? 'Nothing was shared, so nothing is being recorded.' : 'Couldn’t start: ' + (e && e.message || e), e && e.name === 'NotAllowedError' ? '' : 'err');
+        $('start').disabled = false; return;
+      }
     }
+    // Camera and/or microphone, asked for together so there is one prompt.
     let mic = null;
-    if ($('mic').checked) {
-      try { mic = await navigator.mediaDevices.getUserMedia({ audio: true }); }
-      catch (e) { setStatus('The microphone wasn’t available (' + (e && e.message || e) + '); recording without it.', 'err'); }
+    if (parts.camera || wantMic) {
+      try {
+        mic = await navigator.mediaDevices.getUserMedia({
+          video: parts.camera ? { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' } : false,
+          audio: wantMic ? { echoCancellation: true, noiseSuppression: true } : false
+        });
+      } catch (e) {
+        const why = (e && e.name === 'NotAllowedError' ? 'permission was not given' : e && e.message || e);
+        if (!display) { setStatus('Couldn’t start: the ' + (parts.camera ? 'camera' : 'microphone') + ' wasn’t available (' + why + ').', 'err'); $('start').disabled = false; return; }
+        // screen recording can go on without them
+        notes.push('The ' + (parts.camera ? 'camera' + (wantMic ? ' and microphone' : '') : 'microphone') + ' wasn’t available (' + why + '); recording the screen without ' + (parts.camera || wantMic ? 'it' : '') + '.');
+        mic = null;
+      }
     }
-    st.stream = display; st.mic = mic;
+    const camTrack = mic && mic.getVideoTracks()[0] || null;
+    const micTracks = mic ? mic.getAudioTracks() : [];
+    st.stream = display; st.mic = mic; st.mode = mode;
+    $('start').disabled = false;
+
+    // the picture that gets recorded
+    const tracks = [];
+    let vs = {}, overlay = null;
+    try {
+      if (display && camTrack) {
+        overlay = { corner: $('camCorner').value, shape: $('camShape').value, size: $('camSize').value };
+        st.compose = await makeCompositor(display.getVideoTracks()[0], camTrack, overlay, fps);
+        tracks.push(st.compose.track);
+        vs = { ...display.getVideoTracks()[0].getSettings(), width: st.compose.width, height: st.compose.height, frameRate: fps };
+      } else if (display) {
+        tracks.push(display.getVideoTracks()[0]); vs = display.getVideoTracks()[0].getSettings();
+      } else if (camTrack) {
+        tracks.push(camTrack); vs = { ...camTrack.getSettings(), displaySurface: 'camera' };
+      } else vs = { displaySurface: 'audio' };
+    } catch (e) { setStatus('Couldn’t start: ' + (e && e.message || e), 'err'); cleanupStreams(); return; }
 
     // one audio track: screen sound and microphone mixed
-    const tracks = [...display.getVideoTracks()];
-    const hasSys = display.getAudioTracks().length > 0;
-    if (hasSys || mic) {
+    const sysTracks = display ? display.getAudioTracks() : [];
+    const hasSys = sysTracks.length > 0, hasMic = micTracks.length > 0;
+    if (hasSys || hasMic) {
       st.ctx = new AudioContext();
       const dest = st.ctx.createMediaStreamDestination();
-      if (hasSys) st.ctx.createMediaStreamSource(new MediaStream(display.getAudioTracks())).connect(dest);
-      if (mic) st.ctx.createMediaStreamSource(mic).connect(dest);
+      if (hasSys) st.ctx.createMediaStreamSource(new MediaStream(sysTracks)).connect(dest);
+      if (hasMic) st.ctx.createMediaStreamSource(new MediaStream(micTracks)).connect(dest);
       tracks.push(...dest.stream.getAudioTracks());
     }
-    st.meta = { mime: pick.mime, hasSys, hasMic: !!mic, vs: display.getVideoTracks()[0].getSettings() };
+    if (!tracks.length) { setStatus('Nothing to record: ' + (parts.micOnly ? 'the microphone gave no sound.' : 'no picture or sound was available.'), 'err'); cleanupStreams(); return; }
+    st.primary = display ? display.getVideoTracks()[0] : camTrack || micTracks[0];
+    st.meta = { mime: pick.mime, hasSys, hasMic, vs, overlay, camera: !!camTrack, audioOnly: parts.micOnly };
     st.recStream = new MediaStream(tracks);
     st.display = display;
-    $('start').disabled = false;
+    if (notes.length) setStatus(notes.join(' '));
+    // the preview of the camera (mirrored, like a mirror) so you can check how you look while recording the camera alone
+    const lp = $('livePreview'); lp.hidden = !(camTrack && !display); if (!lp.hidden) { lp.srcObject = new MediaStream([camTrack]); lp.play().catch(() => {}); }
+    $('liveHint').textContent = display ? 'You can switch to the window or tab you are recording; this page keeps going in the background. To stop, return here, or use the browser’s “Stop sharing” bar. Closing this tab discards the recording.'
+      : 'Keep this page open while you record. Closing this tab discards the recording.';
 
     if ($('countdown').checked) await countdown(); else startRecording();
   }
@@ -76,7 +184,7 @@
       }, 1000);
       st.cancelCount = msg => { clearInterval(st.countTimer); st.countTimer = null; st.cancelCount = null; cleanupStreams(); show('idle'); setStatus(typeof msg === 'string' ? msg : 'Cancelled.'); resolve(); };
       // sharing stopped from the browser's own bar before recording began: nothing to record
-      st.display.getVideoTracks()[0].onended = () => st.cancelCount && st.cancelCount('Sharing stopped before recording began, so nothing was recorded.');
+      st.primary.onended = () => st.cancelCount && st.cancelCount(st.display ? 'Sharing stopped before recording began, so nothing was recorded.' : 'The ' + (st.meta.camera ? 'camera' : 'microphone') + ' stopped before recording began, so nothing was recorded.');
     });
   }
   $('cancelCount').addEventListener('click', () => st.cancelCount && st.cancelCount());
@@ -84,7 +192,7 @@
   function startRecording() {
     const opts = { mimeType: st.meta.mime };
     const br = R.bitrateFor($('quality').value);
-    if (br) opts.videoBitsPerSecond = br;
+    if (br && !st.meta.audioOnly) opts.videoBitsPerSecond = br;
     const rec = new MediaRecorder(st.recStream, opts);
     st.rec = rec; st.chunks = []; st.bytes = 0;
     rec.ondataavailable = e => {
@@ -95,7 +203,7 @@
     rec.onstop = finish;
     rec.onerror = e => setStatus('Recording error: ' + (e.error && e.error.message || 'unknown'), 'err');
     // sharing stopped from the browser's own bar
-    st.display.getVideoTracks()[0].onended = () => { if (st.rec && st.rec.state !== 'inactive') stop(); };
+    st.primary.onended = () => { if (st.rec && st.rec.state !== 'inactive') stop(); };
     st.saved = false;
     st.clock = R.clock(); st.clock.start(Date.now()); st.warned = false;
     rec.start(1000);
@@ -129,7 +237,7 @@
     st.info = R.buildInfo({
       startedAt: ci.startedAt, stoppedAt: ci.stoppedAt, activeMs: st.clock.activeMs(ci.stoppedAt), pausedMs: ci.pausedMs, pauses: ci.pauses,
       fileName, mime, size: st.blob.size, width: vs.width, height: vs.height, frameRate: vs.frameRate ? Math.round(vs.frameRate) : null,
-      bitrate: R.bitrateFor($('quality').value) || null, surface: vs.displaySurface, pageUrl: st.source.url, pageTitle: st.source.title,
+      bitrate: st.meta.audioOnly ? null : R.bitrateFor($('quality').value) || null, surface: vs.displaySurface, cameraOverlay: st.meta.overlay, pageUrl: st.source.url, pageTitle: st.source.title,
       systemAudio: st.meta.hasSys, microphone: st.meta.hasMic, userAgent: navigator.userAgent, adjustments: made.adjustments
     });
     st.fileName = fileName; st.startedAt = startedAt; st.saved = false;
@@ -188,11 +296,11 @@
       chrome.storage.sync.set({ capBy: by, capSign: $('sign').checked, capTimestamp: $('stamp').checked, ...(tsa ? { tsaUrl: tsa } : {}) }).catch(() => {});
       say('Preparing…');
       const files = [
-        { name: st.fileName, data: st.blob, description: 'The screen recording exactly as the browser produced it' },
+        { name: st.fileName, data: st.blob, description: 'The recording exactly as the browser produced it' },
         { name: 'recording-info.json', data: JSON.stringify({ ...st.info, sha256_of_recording: st.sha }, null, 2) + '\n', description: 'When it started and stopped, how long, what was shared, whether sound was on' }
       ];
       const key = $('sign').checked ? await KNSeal.getSigningKey(true) : null;
-      const info = { toolVersion: chrome.runtime.getManifest().version, case: caseName, capturedBy: by, capturedAt: st.startedAt, url: st.source.url, title: st.source.title || st.fileName, userAgent: navigator.userAgent, highlights: 0, examinerNote: note, extra: { kind: 'screen recording', recorded_seconds: st.info.recorded_seconds } };
+      const info = { toolVersion: chrome.runtime.getManifest().version, case: caseName, capturedBy: by, capturedAt: st.startedAt, url: st.source.url, title: st.source.title || st.fileName, userAgent: navigator.userAgent, highlights: 0, examinerNote: note, extra: { kind: st.meta && st.meta.audioOnly ? 'audio recording' : st.meta && st.meta.camera && !st.meta.overlay ? 'camera recording' : 'screen recording', recorded_seconds: st.info.recorded_seconds } };
       const res = await KNSeal.build({ files, info, signing: key, tsaUrl: tsa, onStatus: say });
       const base = R.fileBase(st.source.title, st.startedAt).replace(/^Recording/, 'Evidence recording');
       say('Packing the .zip…');
@@ -210,6 +318,7 @@
   (async () => {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) { $('start').disabled = true; $('startHint').textContent = 'This browser can’t record the screen.'; }
     if (tabId) { try { const t = await chrome.tabs.get(tabId); st.source = { url: t.url || '', title: t.title || '' }; } catch (_) {} }
+    await initOptions();
     await initSeal();
   })();
 })();

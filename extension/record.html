@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Record screen</title>
+<title>Record screen, camera or voice</title>
 <style>
   :root { --bg:#f4f7f6; --card:#fff; --ink:#15201f; --muted:#5d6e6c; --line:#d8e1e0; --accent:#1d7874; --accent-hover:#24918c; --ok:#1f7a4a; --err:#b33b2e; --field:#fbfcfc; --warn-bg:#fff6e0; --warn-line:#ecd48f; --rec:#d6336c; }
   @media (prefers-color-scheme: dark) { :root { --bg:#0f1615; --card:#16201f; --ink:#e8efee; --muted:#9fb3b1; --line:#2c3b3a; --accent:#3fbfb5; --accent-hover:#57d0c6; --ok:#6fd39b; --err:#f08a7d; --field:#111a19; --warn-bg:#2b2412; --warn-line:#5b4d1f; --rec:#ff6b9a; } }
@@ -29,6 +29,7 @@
   #clock { font:600 44px/1.1 ui-monospace,SFMono-Regular,Menlo,monospace; letter-spacing:.02em; }
   .dot { display:inline-block; width:14px; height:14px; border-radius:50%; background:var(--rec); margin-right:8px; vertical-align:middle; animation:blink 1.2s infinite; }
   .dot.paused { animation:none; background:var(--muted); } @keyframes blink { 50% { opacity:.25; } }
+  #livePreview { width:100%; max-height:40vh; margin-top:10px; transform:scaleX(-1); }
   video { width:100%; max-height:60vh; background:#000; border-radius:10px; }
   table { border-collapse:collapse; width:100%; font-size:13px; } th, td { text-align:left; padding:3px 6px 3px 0; vertical-align:top; overflow-wrap:anywhere; } th { color:var(--muted); font-weight:600; white-space:nowrap; }
   .mono { font:12px ui-monospace,SFMono-Regular,Menlo,monospace; }
@@ -38,20 +39,21 @@
 </head>
 <body>
 <main>
-  <h1>Record screen</h1>
-  <p class="source" id="source">Records your screen, a window or a browser tab to a video file, in your browser. Nothing is uploaded.</p>
+  <h1>Record screen, camera or voice</h1>
+  <p class="source" id="source">Records your screen, your camera, or both together (the camera as a circle or square in a corner, to narrate as you teach), with your microphone if you like. Made in your browser; nothing is uploaded.</p>
   <div class="layout">
     <div>
       <div class="card" id="stageCard">
         <div id="idle">
-          <p style="margin-top:0">Press <b>Start recording</b>. Your browser will ask what to share: a whole screen, one window or one tab. Pick a <b>tab</b> to also capture its sound.</p>
+          <p style="margin-top:0" id="idleText">Press <b>Start recording</b>. Your browser will ask what to share: a whole screen, one window or one tab. Pick a <b>tab</b> to also capture its sound.</p>
           <div class="row"><button class="rec" id="start">● Start recording</button><span class="hint" id="startHint"></span></div>
         </div>
         <div id="counting" hidden><div id="count">3</div><p class="hint" style="text-align:center">Get ready… <button class="ghost" id="cancelCount" style="margin-left:8px">Cancel</button></p></div>
         <div id="live" hidden>
           <div class="row" style="justify-content:space-between"><div><span class="dot" id="dot"></span><span id="clock">0:00</span></div><div class="hint" id="liveSize"></div></div>
           <div class="row" style="margin-top:10px"><button id="pause" class="ghost">Pause</button><button id="stop" class="rec">■ Stop</button></div>
-          <p class="hint">You can switch to the window or tab you are recording; this page keeps going in the background. To stop, return here, or use the browser’s “Stop sharing” bar. Closing this tab discards the recording.</p>
+          <video id="livePreview" muted playsinline hidden></video>
+          <p class="hint" id="liveHint">You can switch to the window or tab you are recording; this page keeps going in the background. To stop, return here, or use the browser’s “Stop sharing” bar. Closing this tab discards the recording.</p>
         </div>
         <div id="done" hidden>
           <video id="player" controls></video>
@@ -64,11 +66,16 @@
     <aside>
       <div class="card" id="optCard">
         <h2>Options</h2>
-        <label class="check"><input type="checkbox" id="sysAudio" checked><span>Include screen / tab sound<small>Offered only when you share a tab (and on some systems a whole screen).</small></span></label>
-        <label class="check"><input type="checkbox" id="mic"><span>Include my microphone<small>The browser asks for permission.</small></span></label>
+        <div class="field"><label for="mode">What to record</label><select id="mode"><option value="screen">Screen, window or tab</option><option value="screencam">Screen + camera in a corner</option><option value="cam">Camera only</option><option value="audio">Microphone only (sound)</option></select></div>
+        <div id="camOpts" hidden>
+          <div class="field"><label for="camCorner">Camera position</label><select id="camCorner"><option value="br">Bottom right</option><option value="bl">Bottom left</option><option value="tr">Top right</option><option value="tl">Top left</option></select></div>
+          <div class="row" style="margin-bottom:10px"><div style="flex:1"><label for="camShape" style="font-weight:600;font-size:13px">Shape</label><select id="camShape"><option value="circle">Circle</option><option value="square">Square</option></select></div><div style="flex:1"><label for="camSize" style="font-weight:600;font-size:13px">Size</label><select id="camSize"><option value="s">Small</option><option value="m" selected>Medium</option><option value="l">Large</option></select></div></div>
+        </div>
+        <label class="check" id="sysRow"><input type="checkbox" id="sysAudio" checked><span>Include screen / tab sound<small>Offered only when you share a tab (and on some systems a whole screen).</small></span></label>
+        <label class="check" id="micRow"><input type="checkbox" id="mic"><span>Include my microphone<small>For narration. The browser asks for permission.</small></span></label>
         <label class="check"><input type="checkbox" id="countdown" checked><span>3-second countdown</span></label>
-        <div class="field"><label for="fps">Smoothness</label><select id="fps"><option value="15">15 frames/s (smaller)</option><option value="30" selected>30 frames/s</option><option value="60">60 frames/s</option></select></div>
-        <div class="field"><label for="quality">Quality</label><select id="quality"><option value="">Automatic</option><option value="low">Low (about 1 Mbit/s)</option><option value="medium">Medium (2.5)</option><option value="high">High (5)</option><option value="max">Highest (8)</option></select></div>
+        <div class="field" id="fpsRow"><label for="fps">Smoothness</label><select id="fps"><option value="15">15 frames/s (smaller)</option><option value="30" selected>30 frames/s</option><option value="60">60 frames/s</option></select></div>
+        <div class="field" id="qualityRow"><label for="quality">Quality</label><select id="quality"><option value="">Automatic</option><option value="low">Low (about 1 Mbit/s)</option><option value="medium">Medium (2.5)</option><option value="high">High (5)</option><option value="max">Highest (8)</option></select></div>
         <div class="field"><label for="format">File type</label><select id="format"><option value="webm">WebM (most reliable)</option><option value="mp4">MP4 (if your browser can)</option></select></div>
       </div>
       <div class="card" id="sealCard" hidden>
