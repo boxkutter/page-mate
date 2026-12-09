@@ -2,7 +2,7 @@
 
 All notable changes to PageMate. (Versions before the rename were called "Kokoro Page Reader".)
 
-## Unreleased
+## 1.13.0
 - New: **the recorder can now record your camera and microphone**, not just the screen. In the Recorder window, *What to record* offers **Screen**,
   **Screen + camera in a corner**, **Camera only** and **Microphone only (sound)**. With *Screen + camera* the whole screen is recorded with your camera
   as a circle or square in the corner you choose (small, medium or large), so you can narrate while showing the screen and the mouse, for teaching. Tick

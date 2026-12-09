@@ -54,6 +54,9 @@
       api.settle();
     }
 
+    // replaceChildren turns a null into the text "null", so leave out the parts a mode doesn't show
+    const fill = (...kids) => box.replaceChildren(...kids.filter(k => k != null));
+
     // ---- idle: options
     function viewIdle() {
       const can = root.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia && root.MediaRecorder;
@@ -63,7 +66,7 @@
         : P.screen && P.camera ? 'You choose a screen, a window or a tab, and your camera shows in a corner, so you can narrate as you show the screen. Nothing is uploaded.'
         : P.camera ? 'Records your camera. The browser asks to use it. Nothing is uploaded.'
         : 'You choose a screen, a window or a tab in the browser’s own dialog. Nothing is uploaded.';
-      box.replaceChildren(head('Record', true), el('p', { class: 'note', text: note }),
+      fill(head('Record', true), el('p', { class: 'note', text: note }),
         can ? select('mode', 'Record', [['screen', 'Screen'], ['screencam', 'Screen + camera'], ['cam', 'Camera only'], ['audio', 'Voice only']], render) : null,
         can && P.screen && P.camera ? el('div', { class: 'row2' }, select('camCorner', 'Camera', [['br', 'Bottom right'], ['bl', 'Bottom left'], ['tr', 'Top right'], ['tl', 'Top left']]), select('camShape', 'Shape', [['circle', 'Circle'], ['square', 'Square']]), select('camSize', 'Size', [['s', 'Small'], ['m', 'Medium'], ['l', 'Large']])) : null,
         can && P.screen ? check('sys', 'Sound from the screen or tab') : null, can && !P.micOnly ? check('mic', 'Microphone (to narrate)') : null, can ? check('count', '3-second countdown') : null,
@@ -90,7 +93,7 @@
       ui.size = el('div', { class: 'note', text: '' });
       const showCam = S.meta && S.meta.camera && !S.display;
       if (showCam) { ui.pv = el('video', { muted: true, playsinline: true, style: 'width:100%;max-height:120px;border-radius:8px;background:#000;transform:scaleX(-1)' }); ui.pv.muted = true; ui.pv.srcObject = new MediaStream(S.mic.getVideoTracks()); ui.pv.play().catch(() => {}); }
-      box.replaceChildren(
+      fill(
         el('div', { class: 'ph' }, el('span', { class: 'rdot' + (paused ? ' paused' : '') }), el('span', { text: paused ? 'Paused' : 'Recording' })),
         ui.clock, ui.size, ui.pv || null,
         el('div', { class: 'row' }, btn(paused ? 'Resume' : 'Pause', paused ? 'play' : 'pause', togglePause, 'p'), btn('Stop', 'stop', stop, 's', true)),

@@ -74,6 +74,18 @@ const PAGE = '<!doctype html><html><head><meta charset="utf-8"><title>Recorder T
   const small = await page.evaluate(() => { const r = document.getElementById('ko-dock-host').shadowRoot.querySelector('.dock').getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height) }; });
   check('the box stays small while recording options are shown', small.w <= 270 && small.h < 360, JSON.stringify(small));
   check('no recorder window or tab was opened', !(await popups()).some(u => /record\.html/.test(u)));
+  // the other things to record: parts that don't apply are left out (and no stray "null" text)
+  const pickMode = async v => { await page.$eval('pierce/.recpane select[aria-label="Record"]', (e, v) => { e.value = v; e.dispatchEvent(new Event('change')); }, v); await sleep(150); };
+  await pickMode('screencam');
+  s = await state();
+  check('Screen + camera offers the camera corner, shape and size', /Bottom right/.test(s.text) && /Circle/.test(s.text) && /Small/.test(s.text) && !/null/.test(s.text), s.text.slice(0, 160));
+  await pickMode('cam');
+  s = await state();
+  check('Camera only: no screen-sound option, no camera corner, no stray "null"', !/Sound from the screen/.test(s.text) && !/Bottom right/.test(s.text) && /Microphone/.test(s.text) && !/null/.test(s.text), s.text.slice(0, 160));
+  await pickMode('audio');
+  s = await state();
+  check('Voice only: no microphone tick-box, no quality, no stray "null"', !/Sound from the screen/.test(s.text) && !/Quality/.test(s.text) && !/Microphone \(to narrate\)/.test(s.text) && /Format/.test(s.text) && !/null/.test(s.text), s.text.slice(0, 160));
+  await pickMode('screen');
   await press('Escape');
   s = await state();
   check('Esc goes back to the tool icons', s.grid && !s.rec);
@@ -212,6 +224,35 @@ const PAGE = '<!doctype html><html><head><meta charset="utf-8"><title>Recorder T
   check('Throw away goes back to the idle recorder', /Start recording/.test(s.text) || s.grid);
   await press('Escape'); s = await state();
   check('Esc then returns to the tool icons', s.grid && !s.rec);
+
+  // ============ camera and voice in the box (the test browser supplies a fake camera and microphone) ============
+  const takeMode = async mode => {
+    await page.click('pierce/[data-tile="record"]');
+    await pickMode(mode);
+    const boxes2 = await page.$$('pierce/.recpane input[type=checkbox]');
+    const labels = await page.$$eval('pierce/.recpane label.chk', ls => ls.map(l => l.textContent));
+    const ci = labels.findIndex(t => /countdown/.test(t));
+    if (await boxes2[ci].evaluate(e => e.checked)) await boxes2[ci].click();
+    await (await btn('Start recording')).click();
+    const ok = await waitFor(async () => /Recording/.test(await recText()) && /Stop/.test(await recText()), 15000);
+    if (!ok) return { ok: false, text: await recText() };
+    await sleep(1500);
+    const hasPreview = await page.$eval('pierce/.recpane video', () => true).catch(() => false);
+    await (await btn('Stop')).click();
+    await waitFor(async () => /Recording done/.test(await recText()), 20000);
+    await waitFor(async () => /SHA-256: [0-9a-f]{16}/.test(await recText()), 10000);
+    return { ok: true, text: await recText(), hasPreview };
+  };
+  const discard = async () => { await page.click('pierce/.recpane .ph .ib'); const t = await btn('Throw away'); if (t) await t.click(); s = await state(); if (s.rec) await press('Escape'); };
+  const camTake = await takeMode('cam');
+  check('Camera only records a video of the camera, with a preview while recording', camTake.ok && camTake.hasPreview && /\d+×\d+/.test(camTake.text) && /SHA-256/.test(camTake.text), camTake.text.slice(0, 160));
+  await discard();
+  const voiceTake = await takeMode('audio');
+  check('Voice only records sound (no picture)', voiceTake.ok && !voiceTake.hasPreview && /SHA-256/.test(voiceTake.text), voiceTake.text.slice(0, 160));
+  await discard();
+  const scTake = await takeMode('screencam');
+  check('Screen + camera records one video with the camera in a corner', scTake.ok && /\d+×\d+/.test(scTake.text) && /SHA-256/.test(scTake.text), scTake.text.slice(0, 160));
+  await discard();
 
   // ============ other ways in ============
   await callBg(async id => runCommand('record-screen', await chrome.tabs.get(id)), tabId);
