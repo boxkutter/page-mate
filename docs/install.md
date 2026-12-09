@@ -73,6 +73,7 @@ The packages are identical on Windows, macOS and Linux. What differs is around t
 - <kbd>Alt</kbd> in this documentation is the <kbd>Option</kbd> (⌥) key, so reading is <kbd>⌥</kbd><kbd>Shift</kbd><kbd>R</kbd>.
 - **Screen recording** needs your browser allowed under *System Settings → Privacy & Security → Screen Recording*; macOS asks the first time, and
   you then restart the browser.
+- **Camera and microphone** recording needs your browser allowed under *System Settings → Privacy & Security → Camera* and *Microphone*.
 - To check a sealed capture: `shasum -a 256 -c SHA256SUMS`. Checking a signature or timestamp needs `openssl`; the one built into macOS may lack the `ts` command used for timestamps, so if it says "Invalid command 'ts'", install a full one with `brew install openssl`.
 
 **Linux**

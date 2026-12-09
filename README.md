@@ -19,7 +19,7 @@ There is no account, no cloud service and no tracking: everything happens in you
 | 📄 **Save pages** | A clean **PDF**, an editable **Word** file, **Markdown**, or an **offline web page with playable videos**. Menus and cookie banners are left out. |
 | 🎬 **Download media** | Videos (including HLS streams, converted to MP4), audio and images from pages you are entitled to keep: your courses, lectures and own content. |
 | 🖍️ **Notes** | Highlight text and add notes that stay attached to the exact words. Export to Markdown, Word or PDF, with citations (APA, MLA, Chicago), Anki flashcards and video timestamps. |
-| 📸 **Screenshots & recording** | Capture an area, what you see, or the whole page; mark up, redact, crop, copy or save. Record a screen, window or tab. |
+| 📸 **Screenshots & recording** | Capture an area, what you see, or the whole page; mark up, redact, crop, copy or save. Record a screen, window or tab, your camera, or your voice; or the screen with your camera in a corner, to narrate lessons. |
 | 🔎 **Investigate** | Look up an address, IP, email, hash, handle or coordinate in many services in one click; list everything on a page; read image and video metadata; see archived copies; profile a site. |
 | 🔒 **Capture & seal** | Package a page, screenshot or recording with a SHA-256 fingerprint of every file and a chain-of-custody record, optionally **signed** and with an independent **trusted timestamp** that anyone can check with `openssl`. |
 | 📣 **Share** | Send a page or quote to X, Bluesky, Mastodon, Reddit and more, with tracking codes removed. Nothing is posted for you. |
@@ -141,7 +141,7 @@ Then choose the language to **translate into** (English by default). To use it:
 | Translate | Select text → right-click → **Translate selection**; or right-click the page → **Translate this page** (again to go back); or **Always translate this site** to translate each page as you browse. |
 | Look something up | Select an address, IP, email, hash, @handle or coordinates → right-click → **Look up “…”**. |
 | Investigate a page | Toolbox → **Investigate** (emails, phones, domains, IPs, hashes, hidden text, site details). |
-| Screenshot or record | Toolbox → **Screenshot** or **Record screen**. |
+| Screenshot or record | Toolbox → **Screenshot** or **Record** (screen, camera, or both). |
 | Capture an evidence copy | Toolbox → **Save page** → **Capture (evidence)**. |
 | Share a page or quote | Toolbox → **Share**. |
 
@@ -196,7 +196,7 @@ The full picture, with a table of every permission, is in [docs/privacy.md](docs
 - Translation: machine translation can be wrong, so check anything important. Text inside embedded frames, code blocks and form fields isn't translated, and
   translating a long page before reading it aloud takes a while (longer on a slow self-hosted translator).
 - Video: plain files and HLS (`.m3u8`) streams. Not supported: DRM, live streams, DASH (`.mpd`). Files over about 1.5 GB are too big to convert to MP4 in the browser.
-- Screen recordings are held in memory until saved. Whole-page screenshots are cut off at about 16,000 pixels tall.
+- Recordings are held in memory until saved. Whole-page screenshots are cut off at about 16,000 pixels tall.
 - The Anki export follows Anki's documented format but hasn't been opened in Anki itself; try one small export first.
 
 The user guide lists more small limits next to each feature.

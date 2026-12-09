@@ -14,7 +14,7 @@ it asks for each permission.
   translator, the languages and the original text: the original text and page addresses are not kept. Nothing is saved from private windows.
   Settings shows how many are saved and has a button to clear them. They are never synced.
 - **Notes and highlights** are stored **only in this browser** (local storage). Back them up from *All my notes*.
-- **Saving pages, downloads, screenshots, recordings, sealing and investigating** all run inside your browser. Nothing is uploaded.
+- **Saving pages, downloads, screenshots, recordings, sealing and investigating** all run inside your browser. Nothing is uploaded. Recording with your camera or microphone asks the browser for permission each time (or once per site, for the toolbox); the pictures and sound stay in the recording you save.
 - **Screenshots** filed to Notes are kept in this browser; a screenshot in the viewer is deleted when its tab closes.
 - **Video and audio addresses** each tab loads are remembered in memory, for the current browser session only, so they can be offered for
   download. **Response headers** of each page are likewise remembered in memory (cookie values removed) for the site profile and evidence.
