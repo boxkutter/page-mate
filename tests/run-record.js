@@ -154,6 +154,33 @@ const listFiles = d => { const out = []; const walk = p => { for (const f of fs.
   check('microphone only: the camera and screen options are hidden', await page.$eval('#camOpts', e => e.hidden) && await page.$eval('#sysRow', e => e.hidden) && await page.$eval('#micRow', e => e.hidden));
   await page.select('#mode', 'screen');
 
+  // the camera and microphone check, before and during a recording
+  await page.click('#again').catch(() => {});
+  await page.select('#mode', 'screencam');
+  await page.$eval('#mic', e => { if (!e.checked) e.click(); });
+  check('Check camera & mic is offered for screen + camera with the microphone on', await page.$eval('#check', e => !e.hidden && /Check camera & mic/.test(e.textContent)));
+  check('...and nothing is shown until you ask', await page.$eval('#pv', e => e.hidden));
+  await page.click('#check');
+  check('...it shows what the camera sees', !!(await waitFor(() => page.$eval('#pvVideo', v => !v.hidden && v.videoWidth > 0).catch(() => false), 10000)));
+  check('...and the microphone level bar moves', !!(await waitFor(() => page.$eval('#pvBar', i => parseFloat(i.style.width) > 0).catch(() => false), 8000)));
+  check('...the button now says Stop check', await page.$eval('#check', e => /Stop check/.test(e.textContent)));
+  await page.$eval('#countdown', e => { e.checked = false; });
+  await page.$eval('#sysAudio', e => { e.checked = false; });
+  await page.click('#start');
+  check('starting from a checked camera records (and keeps showing the camera and level)', !!(await waitFor(() => page.$eval('#live', e => !e.hidden).catch(() => false), 15000)) && await page.$eval('#pv', e => !e.hidden) && await page.$eval('#pvVideo', v => v.videoWidth > 0));
+  await sleep(1000);
+  await page.click('#stop');
+  await waitFor(() => page.$eval('#done', e => !e.hidden).catch(() => false), 15000);
+  check('after stopping, the preview box goes away', await page.$eval('#pv', e => e.hidden));
+  await page.click('#again');
+  await page.select('#mode', 'audio');
+  await page.click('#check');
+  check('microphone only: the check shows the level bar but no picture', !!(await waitFor(() => page.$eval('#pvMeter', e => !e.hidden).catch(() => false), 10000)) && await page.$eval('#pvVideo', v => v.hidden));
+  await page.select('#mode', 'screen');
+  check('changing what to record redoes the check for the new choice (screen + microphone: level bar, no camera)', !!(await waitFor(() => page.$eval('#pvMeter', e => !e.hidden).catch(() => false), 10000)) && await page.$eval('#pvVideo', v => v.hidden));
+  await page.click('#check');
+  check('Stop check turns the check off', await page.$eval('#pv', e => e.hidden) && await page.$eval('#check', e => /Check microphone/.test(e.textContent)));
+
   check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   await browser.close();
   console.log(failed ? '\n' + failed + ' FAILED' : '\nAll record tests passed');

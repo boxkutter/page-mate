@@ -14,7 +14,7 @@ Everything PageMate can do, feature by feature. New here? Read the [quick start]
 - Click the toolbar icon to show the **toolbox**: a small panel of icons, one for each thing PageMate does (Read aloud, Notes, Save page,
   Video, Audio, Images, Screenshot, Record screen, Investigate, Look up, Archive, Share). It floats in the corner of the page, **drag its title
   bar to move it** (it remembers where), it stays in front and stays open (even when you go to another page in the tab) until you close it
-  with **×**, **Esc**, or by clicking the toolbar icon again. On browser pages that extensions can't touch, the same tools open in a small window.
+  with **×**, **Esc**, or by clicking the toolbar icon again. On browser pages that extensions can't touch (the new-tab page, `chrome://` pages and so on), the same tools open in a small window instead. That window has an **Icons only** button, so you can show it as the same small icon grid as the toolbox, and **With names** to switch back; it remembers your choice.
   Right-clicking the icon lists the same tools as a menu.
 - **Inside the toolbox:** *Screenshot* (area / visible / whole page, then Copy / Save / Notes / Edit… on the card it shows), *Look up*, *Archive*,
   *Share*, **Record screen** (its controls replace the icons until you go back) and the shortcut list work right in the box. The other tools open
@@ -318,7 +318,11 @@ Reloading the viewer is fine.
 camera appears as a circle or square in the corner you pick (small, medium or large), so you can narrate while showing the screen and mouse moves. Tick
 **Include my microphone** to be heard; it is mixed with any tab sound. The browser asks to use the camera and microphone the first time. Camera and
 screen are combined into one picture while recording (the separate pictures are not kept), and the recording's details file says so. If the camera
-can't be used, a screen recording carries on without it. In the toolbox the browser's camera and microphone prompts belong to the page you are on, and a page in the background may update the corner picture less smoothly than the Recorder window does.
+can't be used, a screen recording carries on without it.
+
+**Check your camera and microphone first.** When the camera or microphone is in use, press **Check camera & mic** (or *Check microphone*) before you start: the box shows what your camera sees and a level bar that moves as you speak, so you can see how you look and confirm you are heard. Starting the recording then uses that same camera and microphone (no second prompt), and the picture and level bar stay in the box while you record and during the countdown. Nothing is recorded or played back during the check, and closing the box turns the camera off.
+
+In the toolbox the browser's camera and microphone prompts belong to the page you are on, and a page in the background may update the corner picture less smoothly than the Recorder window does.
 
 Choose the **Record** icon in the toolbox (or press **E** in it, or use the right-click menu / a shortcut). The icons are **replaced by the
 recorder, right in the small box**: tick the options, press **Start recording**, and the browser's own picker asks what to share: a whole

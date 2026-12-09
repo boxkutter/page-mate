@@ -244,6 +244,42 @@ const PAGE = '<!doctype html><html><head><meta charset="utf-8"><title>Recorder T
     return { ok: true, text: await recText(), hasPreview };
   };
   const discard = async () => { await page.click('pierce/.recpane .ph .ib'); const t = await btn('Throw away'); if (t) await t.click(); s = await state(); if (s.rec) await press('Escape'); };
+  // the check: see the camera and watch the microphone level before recording
+  await page.click('pierce/[data-tile="record"]');
+  await pickMode('screencam');
+  const micBox = (await page.$$('pierce/.recpane input[type=checkbox]'))[1];       // [screen sound, microphone, countdown]
+  if (!(await micBox.evaluate(e => e.checked))) await micBox.click();
+  check('Screen + camera + mic offers "Check camera & mic"', !!(await btn('Check camera & mic')));
+  await (await btn('Check camera & mic')).click();
+  const shown = await waitFor(() => page.$eval('pierce/.recpane .pv video', v => v.readyState >= 2 && v.videoWidth > 0).catch(() => false), 10000);
+  check('...it shows what the camera sees in the box', !!shown);
+  const heard = await waitFor(() => page.$eval('pierce/.recpane .meter i', i => parseFloat(i.style.width) > 0).catch(() => false), 8000);
+  check('...and the microphone level bar moves (the test browser plays a beep)', !!heard);
+  check('...the button now says Stop check', !!(await btn('Stop check')));
+  const countBox = (await page.$$('pierce/.recpane input[type=checkbox]'))[2];
+  if (await countBox.evaluate(e => e.checked)) await countBox.click();
+  await (await btn('Start recording')).click();
+  await waitFor(async () => /Recording/.test(await recText()) && /Stop/.test(await recText()), 15000);
+  const liveSeen = await waitFor(() => page.$eval('pierce/.recpane .pv video', v => v.videoWidth > 0).catch(() => false), 5000);
+  check('while recording, the camera picture and level bar stay in the box', !!liveSeen && await page.$eval('pierce/.recpane .meter', () => true).catch(() => false));
+  await (await btn('Stop')).click();
+  await waitFor(async () => /Recording done/.test(await recText()), 20000);
+  await discard();
+  // closing the box turns a camera that was only being checked off
+  await page.click('pierce/[data-tile="record"]');
+  await pickMode('cam');
+  await (await btn('Check camera & mic')).click();
+  await waitFor(() => page.$eval('pierce/.recpane .pv video', v => v.videoWidth > 0).catch(() => false), 10000);
+  const track = () => page.evaluate(() => { const h = document.getElementById('ko-dock-host'); const v = h && h.shadowRoot.querySelector('.recpane .pv video'); return !!(v && v.srcObject && v.srcObject.getTracks().some(t => t.readyState === 'live')); });
+  check('the camera check is live before closing', await track());
+  await page.click('pierce/[data-act="close"]');
+  await sleep(300);
+  check('closing the box stops a camera that was only being checked', !(await track()));
+  await callBg(async id => toggleDock(await chrome.tabs.get(id)), tabId);
+  await waitFor(async () => (await state()).open, 5000);
+  s = await state(); if (s.rec) await page.click('pierce/.recpane .ph .ib');
+  await sleep(200);
+
   const camTake = await takeMode('cam');
   check('Camera only records a video of the camera, with a preview while recording', camTake.ok && camTake.hasPreview && /\d+×\d+/.test(camTake.text) && /SHA-256/.test(camTake.text), camTake.text.slice(0, 160));
   await discard();

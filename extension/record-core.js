@@ -46,6 +46,13 @@
     return { x, y, d, sx: Math.round((w - side) / 2), sy: Math.round((h - side) / 2), side, shape: opt.shape === 'square' ? 'square' : 'circle' };
   }
 
+  // Microphone loudness for a level meter: rms (0..1, from the audio samples) -> 0..1 on a decibel scale (-60 dB = empty, 0 dB = full),
+  // so ordinary speech (around -30 dB) lands near the middle.
+  function levelOf(rms) {
+    if (!(rms > 0)) return 0;
+    return Math.max(0, Math.min(1, (20 * Math.log10(rms) + 60) / 60));
+  }
+
   // Fits a picture of vw x vh inside cw x ch without stretching it. -> { x, y, w, h }
   function fitInside(cw, ch, vw, vh) {
     if (!(vw > 0 && vh > 0)) return { x: 0, y: 0, w: cw, h: ch };
@@ -159,7 +166,7 @@
     };
   }
 
-  const api = { pickMime, pickAudioMime, MODES, modeParts, overlayLayout, fitInside, extFor, bitrateFor, clock, fmtClock, fileBase, buildInfo, findAlphaMode, fixWebm, SURFACES, CANDIDATES };
+  const api = { pickMime, pickAudioMime, MODES, modeParts, overlayLayout, fitInside, levelOf, extFor, bitrateFor, clock, fmtClock, fileBase, buildInfo, findAlphaMode, fixWebm, SURFACES, CANDIDATES };
   root.KORecord = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof self !== 'undefined' ? self : globalThis);

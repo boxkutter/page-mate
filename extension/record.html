@@ -29,7 +29,8 @@
   #clock { font:600 44px/1.1 ui-monospace,SFMono-Regular,Menlo,monospace; letter-spacing:.02em; }
   .dot { display:inline-block; width:14px; height:14px; border-radius:50%; background:var(--rec); margin-right:8px; vertical-align:middle; animation:blink 1.2s infinite; }
   .dot.paused { animation:none; background:var(--muted); } @keyframes blink { 50% { opacity:.25; } }
-  #livePreview { width:100%; max-height:40vh; margin-top:10px; transform:scaleX(-1); }
+  #pv { margin-bottom:14px; } #pv video { display:block; width:100%; max-height:40vh; background:#000; border-radius:10px; transform:scaleX(-1); }
+  .meter { height:10px; margin-top:8px; border-radius:5px; background:var(--field); border:1px solid var(--line); overflow:hidden; } .meter i { display:block; height:100%; width:0; background:var(--accent); transition:width .08s linear; }
   video { width:100%; max-height:60vh; background:#000; border-radius:10px; }
   table { border-collapse:collapse; width:100%; font-size:13px; } th, td { text-align:left; padding:3px 6px 3px 0; vertical-align:top; overflow-wrap:anywhere; } th { color:var(--muted); font-weight:600; white-space:nowrap; }
   .mono { font:12px ui-monospace,SFMono-Regular,Menlo,monospace; }
@@ -44,15 +45,15 @@
   <div class="layout">
     <div>
       <div class="card" id="stageCard">
+        <div id="pv" hidden><video id="pvVideo" muted playsinline hidden aria-label="What your camera sees"></video><div class="meter" id="pvMeter" role="img" aria-label="Microphone level" hidden><i id="pvBar"></i></div><p class="hint" id="pvText" role="status"></p></div>
         <div id="idle">
           <p style="margin-top:0" id="idleText">Press <b>Start recording</b>. Your browser will ask what to share: a whole screen, one window or one tab. Pick a <b>tab</b> to also capture its sound.</p>
-          <div class="row"><button class="rec" id="start">● Start recording</button><span class="hint" id="startHint"></span></div>
+          <div class="row"><button class="rec" id="start">● Start recording</button><button class="ghost" id="check" type="button" hidden>Check camera &amp; mic</button><span class="hint" id="startHint"></span></div>
         </div>
         <div id="counting" hidden><div id="count">3</div><p class="hint" style="text-align:center">Get ready… <button class="ghost" id="cancelCount" style="margin-left:8px">Cancel</button></p></div>
         <div id="live" hidden>
           <div class="row" style="justify-content:space-between"><div><span class="dot" id="dot"></span><span id="clock">0:00</span></div><div class="hint" id="liveSize"></div></div>
           <div class="row" style="margin-top:10px"><button id="pause" class="ghost">Pause</button><button id="stop" class="rec">■ Stop</button></div>
-          <video id="livePreview" muted playsinline hidden></video>
           <p class="hint" id="liveHint">You can switch to the window or tab you are recording; this page keeps going in the background. To stop, return here, or use the browser’s “Stop sharing” bar. Closing this tab discards the recording.</p>
         </div>
         <div id="done" hidden>

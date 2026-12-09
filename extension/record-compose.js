@@ -36,5 +36,23 @@
     const stream = canvas.captureStream(fps);
     return { track: stream.getVideoTracks()[0], width: canvas.width, height: canvas.height, stop() { if (worker) { try { worker.terminate(); } catch (_) {} } clearInterval(timer); worker = null; timer = null; for (const t of stream.getTracks()) t.stop(); sv.srcObject = cv.srcObject = null; } };
   }
-  root.KOCompose = { make };
+  // A level meter for the microphone in a stream: calls onLevel(0..1) about ten times a second. Returns { stop() }.
+  // It only listens (nothing is recorded or played back), so there is no echo.
+  function meter(stream, onLevel) {
+    const tracks = stream ? stream.getAudioTracks() : [];
+    let ctx = null;
+    try { if (tracks.length) ctx = new (root.AudioContext || root.webkitAudioContext)(); } catch (_) { ctx = null; }
+    if (!ctx) return { stop() {} };
+    const an = ctx.createAnalyser(); an.fftSize = 1024;
+    ctx.createMediaStreamSource(new MediaStream(tracks)).connect(an);
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    const buf = new Float32Array(an.fftSize);
+    const timer = setInterval(() => {
+      an.getFloatTimeDomainData(buf);
+      let sum = 0; for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+      onLevel(root.KORecord.levelOf(Math.sqrt(sum / buf.length)));
+    }, 100);
+    return { stop() { clearInterval(timer); ctx.close().catch(() => {}); } };
+  }
+  root.KOCompose = { make, meter };
 })(typeof self !== 'undefined' ? self : globalThis);

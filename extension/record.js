@@ -6,12 +6,12 @@
   const params = new URLSearchParams(location.search);
   const tabId = Number(params.get('tab')) || null;
   const WARN_BYTES = 1.5 * 1024 * 1024 * 1024;
-  const st = { stream: null, mic: null, ctx: null, compose: null, primary: null, mode: 'screen', rec: null, chunks: [], bytes: 0, clock: null, timer: null, blob: null, meta: null, url: '', sha: '', countTimer: null, source: { url: '', title: '' } };
+  const st = { stream: null, mic: null, ctx: null, compose: null, primary: null, pv: null, meter: null, mode: 'screen', rec: null, chunks: [], bytes: 0, clock: null, timer: null, blob: null, meta: null, url: '', sha: '', countTimer: null, source: { url: '', title: '' } };
 
   const setStatus = (t, k) => { $('status').textContent = t || ''; $('status').className = 'status' + (k ? ' ' + k : ''); };
   const mb = n => n < 1048576 ? Math.round(n / 1024) + ' KB' : (n / 1048576).toFixed(n < 104857600 ? 1 : 0) + ' MB';
   const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
-  const show = which => { for (const id of ['idle', 'counting', 'live', 'done']) $(id).hidden = id !== which; $('optCard').hidden = which === 'live' || which === 'counting'; $('sealCard').hidden = which !== 'done'; $('infoCard').hidden = which !== 'done'; };
+  const show = which => { setPreview(which === 'idle' ? st.pv && st.pv.stream : which === 'counting' || which === 'live' ? st.mic : null); for (const id of ['idle', 'counting', 'live', 'done']) $(id).hidden = id !== which; $('optCard').hidden = which === 'live' || which === 'counting'; $('sealCard').hidden = which !== 'done'; $('infoCard').hidden = which !== 'done'; };
 
   function download(blob, name) {
     const a = document.createElement('a');
@@ -20,9 +20,62 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   }
 
+  // ---------- camera and microphone check ----------
+  // The box above the controls: what the camera sees (mirrored, like a mirror) and a microphone level bar.
+  function stopMeter() { if (st.meter) { st.meter.stop(); st.meter = null; } }
+  function setPreview(stream) {
+    stopMeter();
+    const vt = stream ? stream.getVideoTracks() : [], at = stream ? stream.getAudioTracks() : [];
+    $('pv').hidden = !(vt.length || at.length);
+    $('pvVideo').hidden = !vt.length;
+    $('pvVideo').srcObject = vt.length ? new MediaStream(vt) : null;
+    if (vt.length) $('pvVideo').play().catch(() => {});
+    $('pvMeter').hidden = !at.length;
+    $('pvBar').style.width = '0';
+    $('pvText').textContent = at.length ? 'Say something: the bar should move.' : '';
+    if (at.length) {
+      let heard = false;
+      st.meter = KOCompose.meter(stream, lv => { $('pvBar').style.width = Math.round(lv * 100) + '%'; if (lv > 0.1 && !heard) { heard = true; $('pvText').textContent = 'The microphone is hearing you.'; } });
+    }
+  }
+  const mediaConstraints = (parts, wantMic) => ({
+    video: parts.camera ? { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' } : false,
+    audio: wantMic ? { echoCancellation: true, noiseSuppression: true } : false
+  });
+  const mediaWanted = () => { const parts = R.modeParts($('mode').value); return { parts, wantMic: parts.micOnly || $('mic').checked }; };
+  const mediaKey = () => { const m = mediaWanted(); return (m.parts.camera ? 'v' : '') + (m.wantMic ? 'a' : ''); };
+  function stopPreview() { stopMeter(); if (st.pv) for (const t of st.pv.stream.getTracks()) t.stop(); st.pv = null; setPreview(null); }
+  // Starting a recording uses the stream that is already open (no second prompt) when it is the right kind.
+  function takePreview() {
+    const pv = st.pv, tr = pv ? pv.stream.getTracks() : [];
+    if (pv && pv.key === mediaKey() && tr.length && tr.every(t => t.readyState === 'live')) { st.pv = null; return pv.stream; }
+    stopPreview(); return null;
+  }
+  async function startPreview() {
+    const { parts, wantMic } = mediaWanted();
+    if ((!parts.camera && !wantMic) || st.pvBusy) return;
+    stopPreview(); st.pvBusy = true; $('check').disabled = true;
+    setStatus('Allow the ' + (parts.camera ? 'camera' + (wantMic ? ' and microphone' : '') : 'microphone') + ' in the browser’s prompt…');
+    let stream = null;
+    try { stream = await navigator.mediaDevices.getUserMedia(mediaConstraints(parts, wantMic)); }
+    catch (e) { st.pvBusy = false; $('check').disabled = false; setStatus('Couldn’t use the ' + (parts.camera ? 'camera' : 'microphone') + ' (' + (e && e.name === 'NotAllowedError' ? 'permission was not given' : e && e.message || e) + ').', 'err'); return; }
+    st.pvBusy = false; $('check').disabled = false; setStatus('');
+    if ($('idle').hidden) { for (const t of stream.getTracks()) t.stop(); return; }
+    st.pv = { stream, key: mediaKey() };
+    setPreview(stream); syncCheck();
+  }
+  function syncCheck() {
+    const { parts, wantMic } = mediaWanted();
+    $('check').hidden = !(parts.camera || wantMic);
+    $('check').textContent = st.pv ? 'Stop check' : parts.camera ? 'Check camera' + (wantMic ? ' & mic' : '') : 'Check microphone';
+  }
+  // the mode or the microphone tick changed: if the check was on, redo it for the new choice
+  function refreshPreview() { const was = !!st.pv; stopPreview(); syncCheck(); if (was) startPreview(); }
+  $('check').addEventListener('click', () => { if (st.pv) { stopPreview(); syncCheck(); } else startPreview(); });
+
   function cleanupStreams() {
     if (st.compose) { st.compose.stop(); st.compose = null; }
-    $('livePreview').srcObject = null;
+    stopMeter();
     for (const s of [st.stream, st.mic]) if (s) for (const t of s.getTracks()) { t.onended = null; t.stop(); }
     if (st.ctx) st.ctx.close().catch(() => {});
     st.stream = st.mic = st.ctx = null;
@@ -49,8 +102,8 @@
       if (typeof saved.mic === 'boolean') $('mic').checked = saved.mic;
     } catch (_) {}
     const save = () => { try { chrome.storage.local.set({ [OPT_KEY]: { ...Object.fromEntries(optIds.map(id => [id, $(id).value])), mic: $('mic').checked } }); } catch (_) {} };
-    for (const id of [...optIds, 'mic']) $(id).addEventListener('change', () => { save(); syncMode(); });
-    syncMode();
+    for (const id of [...optIds, 'mic']) $(id).addEventListener('change', () => { save(); syncMode(); if (id === 'mode' || id === 'mic') refreshPreview(); });
+    syncMode(); syncCheck();
   }
 
   const makeCompositor = (screenTrack, camTrack, opt, fps) => KOCompose.make(screenTrack, camTrack, opt, fps, () => new Worker('tick-worker.js'));
@@ -81,10 +134,7 @@
     let mic = null;
     if (parts.camera || wantMic) {
       try {
-        mic = await navigator.mediaDevices.getUserMedia({
-          video: parts.camera ? { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' } : false,
-          audio: wantMic ? { echoCancellation: true, noiseSuppression: true } : false
-        });
+        mic = takePreview() || await navigator.mediaDevices.getUserMedia(mediaConstraints(parts, wantMic));
       } catch (e) {
         const why = (e && e.name === 'NotAllowedError' ? 'permission was not given' : e && e.message || e);
         if (!display) { setStatus('Couldn’t start: the ' + (parts.camera ? 'camera' : 'microphone') + ' wasn’t available (' + why + ').', 'err'); $('start').disabled = false; return; }
@@ -130,8 +180,6 @@
     st.recStream = new MediaStream(tracks);
     st.display = display;
     if (notes.length) setStatus(notes.join(' '));
-    // the preview of the camera (mirrored, like a mirror) so you can check how you look while recording the camera alone
-    const lp = $('livePreview'); lp.hidden = !(camTrack && !display); if (!lp.hidden) { lp.srcObject = new MediaStream([camTrack]); lp.play().catch(() => {}); }
     $('liveHint').textContent = display ? 'You can switch to the window or tab you are recording; this page keeps going in the background. To stop, return here, or use the browser’s “Stop sharing” bar. Closing this tab discards the recording.'
       : 'Keep this page open while you record. Closing this tab discards the recording.';
 

@@ -91,6 +91,10 @@
     .row2 { display: flex; gap: 10px; margin: 6px 0 2px; }
     .sel { font-size: 12px; color: var(--muted); }
     select { font: inherit; font-size: 12px; color: var(--ink); background: var(--field); border: 1px solid var(--line); border-radius: 6px; padding: 2px 4px; }
+    .pv { margin: 6px 0 2px; }
+    .pv video { display: block; width: 100%; max-height: 130px; object-fit: cover; border-radius: 8px; background: #000; transform: scaleX(-1); }
+    .meter { height: 8px; margin-top: 6px; border-radius: 4px; background: var(--field); border: 1px solid var(--line); overflow: hidden; }
+    .meter i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .08s linear; }
     .big { font: 700 28px/1.2 ui-monospace, Menlo, Consolas, monospace; text-align: center; margin: 4px 0; }
     .ph .rdot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--rec); animation: blink 1.2s infinite; }
     .ph .rdot.paused { animation: none; background: #c8a100; }
@@ -423,6 +427,7 @@
     lastSel = pageSelection();
   }
   function closeDock() {
+    if (recorder) recorder.stopPreview();                         // turn the camera off if it was only being checked
     if (card) { send({ type: 'ko-shot-drop', id: card.id }); card = null; }
     open = false; dock.hidden = true; current = ''; panel.hidden = true; panel.replaceChildren(); lastSel = ''; grabbed = '';
     send({ type: 'ko-dock-state', open: false });

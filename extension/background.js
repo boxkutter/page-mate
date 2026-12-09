@@ -547,7 +547,7 @@ async function ktDetect(sample, htmlLang) {
 // ---------- tool windows ----------
 // Tools open in their own small window (not a browser tab), placed in the corner of the window you were using. Tabs are
 // kept for the Settings page. If the browser can't make a popup window, a normal tab is used instead.
-const TOOL_SIZES = { save: [980, 800], investigate: [980, 800], record: [480, 720], shot: [1100, 780], notes: [980, 780], toolbox: [400, 620] };
+const TOOL_SIZES = { save: [980, 800], investigate: [980, 800], record: [480, 720], shot: [1100, 780], notes: [980, 780], toolbox: [400, 620], 'toolbox-compact': [276, 330] };
 
 async function createToolWindow(url, kind, nearTab) {
   let [width, height] = TOOL_SIZES[kind] || [900, 700];
@@ -929,7 +929,8 @@ async function toggleDock(tab) {
 
 async function openToolboxWindow(tab) {
   const url = chrome.runtime.getURL('popup.html?tab=' + tab.id);
-  await createToolWindow(url, 'toolbox', tab);
+  const compact = !!((await chrome.storage.local.get('ko:popupCompact').catch(() => ({})))['ko:popupCompact']);   // icons only: opens small (the page then fits it exactly)
+  await createToolWindow(url, compact ? 'toolbox-compact' : 'toolbox', tab);
 }
 
 async function setDockOpen(tabId, open) {

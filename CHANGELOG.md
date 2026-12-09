@@ -2,6 +2,15 @@
 
 All notable changes to PageMate. (Versions before the rename were called "Kokoro Page Reader".)
 
+## 1.14.0
+- New: **check your camera and microphone before recording.** With a camera or microphone in the recording, a **Check camera & mic** button (in both the toolbox
+  recorder and the Recorder window) shows what your camera sees and a **microphone level bar** that moves as you speak. Starting the recording uses that same
+  camera and microphone, so there is no second prompt, and the picture and level bar stay in the box during the countdown and while recording, so you can see
+  and hear what is being captured. Nothing is recorded or played back during the check, and closing the box turns the camera off.
+- New: the small **toolbox window** that opens on browser pages (where the floating toolbox can't go) has an **Icons only** button, so it can be the same small icon
+  grid as the toolbox, and **With names** to go back. It remembers your choice, opens at the right size and resizes itself. Hovering an icon shows its name.
+- Fixed: the toolbox recorder showed the word "null" in its Camera only and Voice only views.
+
 ## 1.13.0
 - New: **the recorder can now record your camera and microphone**, not just the screen. In the Recorder window, *What to record* offers **Screen**,
   **Screen + camera in a corner**, **Camera only** and **Microphone only (sound)**. With *Screen + camera* the whole screen is recorded with your camera

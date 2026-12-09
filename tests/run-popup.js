@@ -261,6 +261,36 @@ const PAGE = '<!doctype html><html><head><meta charset="utf-8"><title>Toolbox Te
     await pp.close();
   }
 
+  // ---- icons only
+  {
+    await ext0.evaluate(() => chrome.storage.local.remove('ko:popupCompact'));
+    const cp = await openPopup(pageTabId);
+    const dims = () => cp.evaluate(() => { const b = document.querySelector('#main button.tile'); const r = b.getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height), word: getComputedStyle(b.querySelector('span')).display, body: Math.round(document.body.getBoundingClientRect().width) }; });
+    const full = await dims();
+    check('by default the tiles show their names', full.word !== 'none' && full.h >= 60 && await cp.$eval('#viewToggle', e => e.textContent === 'Icons only'), JSON.stringify(full));
+    await cp.click('#viewToggle');
+    const small = await dims();
+    check('"Icons only" hides the words and makes the tiles small', small.word === 'none' && small.h < 50 && small.body < full.body && await cp.$eval('#viewToggle', e => e.textContent === 'With names' && e.getAttribute('aria-pressed') === 'true'), JSON.stringify(small));
+    check('...every icon still has its name for screen readers and tooltips', await cp.$$eval('#main button.tile', bs => bs.length === 12 && bs.every(b => b.getAttribute('aria-label') && /—/.test(b.title))));
+    await cp.hover('[data-tile="record"]');
+    check('...hovering an icon shows its name above', /Record screen/.test(await cp.$eval('#tipHint', e => e.textContent)));
+    check('...the choice is remembered', await ext0.evaluate(async () => (await chrome.storage.local.get('ko:popupCompact'))['ko:popupCompact']) === true);
+    await cp.keyboard.press('r');                                   // letters still work (it would start Read aloud; just check nothing broke)
+    await cp.close();
+    const cp2 = await openPopup(pageTabId);
+    await waitFor(() => cp2.$eval('body', b => b.classList.contains('compact')).catch(() => false), 4000);
+    check('...and the next time it opens as icons only', await cp2.$eval('body', b => b.classList.contains('compact')) && await cp2.$eval('#viewToggle', e => e.textContent === 'With names'));
+    await cp2.click('#viewToggle');
+    check('"With names" brings the words back', (await cp2.evaluate(() => getComputedStyle(document.querySelector('#main button.tile span')).display)) !== 'none');
+    await cp2.close();
+    // a real small window fits itself to the content
+    const winSize = async () => ext0.evaluate(async () => { const w = (await chrome.windows.getAll({ populate: true })).find(x => x.type === 'popup'); return w ? { id: w.id, w: w.width, h: w.height } : null; });
+    await ext0.evaluate(async (u, id) => { await chrome.storage.local.set({ 'ko:popupCompact': true }); await chrome.windows.create({ url: u + 'popup.html?tab=' + id, type: 'popup', width: 400, height: 620 }); }, X, pageTabId);
+    const sized = await waitFor(async () => { const w = await winSize(); return w && w.w < 330 ? w : null; }, 8000);
+    check('in its own small window, icons only shrinks the window to fit', !!sized, JSON.stringify(sized || await winSize()));
+    await ext0.evaluate(async () => { for (const w of await chrome.windows.getAll({ populate: true })) if (w.type === 'popup') await chrome.windows.remove(w.id); await chrome.storage.local.remove('ko:popupCompact'); });
+  }
+
   check('no page errors in the toolbox', errors.length === 0, errors.slice(0, 3).join(' | '));
   await browser.close(); server.close();
   console.log(failed ? '\n' + failed + ' FAILED' : '\nAll popup tests passed');

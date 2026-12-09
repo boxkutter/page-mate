@@ -11,6 +11,7 @@
   const { ICONS, icon, TILES, GROUPS, SHOTS, KEYROWS } = KOTools;
 
   let tab = null, usable = true;
+  const VIEW_KEY = 'ko:popupCompact';
 
   function setNote(text) { $('note').textContent = text || ''; $('note').hidden = !text; }
   const kbd = text => { const k = document.createElement('kbd'); k.textContent = text; return k; };
@@ -31,7 +32,10 @@
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'tile' + (wide ? ' wide' : '') + (def.cls ? ' ' + def.cls : '');
-    b.title = (def.tip || def.hint || '') + (def.key ? '  (' + def.key.toUpperCase() + ')' : '');
+    b.title = def.label + (def.tip || def.hint ? ' — ' + (def.tip || def.hint) : '') + (def.key ? '  (' + def.key.toUpperCase() + ')' : '');
+    b.setAttribute('aria-label', def.label);
+    const say = () => { $('tipHint').textContent = def.label + (def.tip || def.hint ? ' — ' + (def.tip || def.hint) : ''); };
+    b.addEventListener('mouseenter', say); b.addEventListener('focus', say);
     if (def.key) { b.dataset.key = def.key; b.setAttribute('aria-keyshortcuts', def.key.toUpperCase()); }
     b.append(icon(def.icon));
     const t = document.createElement('span');
@@ -59,17 +63,42 @@
     $('shotList').replaceChildren(...SHOTS.map(s => { const b = tileButton(s, { wide: true }); b.dataset.tile = s.tool; return b; }));
   }
 
+  // ---------- icons only / icons with names ----------
+  // This window is what opens on pages the floating toolbox can't go on, so it can be shown as just the icons, like the toolbox.
+  let compact = false;
+  async function fitWindow() {
+    try {
+      const w = await chrome.windows.getCurrent();
+      if (!w || w.type !== 'popup') return;                       // only a window of its own is resized (never a browser tab)
+      const dw = window.outerWidth - window.innerWidth, dh = window.outerHeight - window.innerHeight;
+      await chrome.windows.update(w.id, { width: Math.ceil(document.body.getBoundingClientRect().width) + dw, height: Math.min(900, Math.ceil(document.body.offsetHeight) + dh) });
+    } catch (_) {}
+  }
+  function applyCompact(on, { save = false, fit = true } = {}) {
+    compact = on;
+    document.body.classList.toggle('compact', on);
+    const t = $('viewToggle');
+    t.textContent = on ? 'With names' : 'Icons only';
+    t.setAttribute('aria-pressed', String(on));
+    $('tipHint').textContent = '';
+    if (save) { try { chrome.storage.local.set({ [VIEW_KEY]: on }); } catch (_) {} }
+    if (fit) fitWindow();
+  }
+  $('viewToggle').addEventListener('click', () => applyCompact(!compact, { save: true }));
+
   // ---------- views: the tools, the screenshot choices, the shortcuts list ----------
 
   let view = 'main';
   const VIEWS = { main: 'main', shot: 'shotView', keys: 'keysView' };
   function show(name) {
     view = name;
+    document.body.classList.toggle('sub', name !== 'main');
     for (const [n, id] of Object.entries(VIEWS)) $(id).hidden = n !== name;
     const box = $(VIEWS[name]);
     const first = box.querySelector('button.tile:not(:disabled)') || box.querySelector('button:not(:disabled)');
     if (first) first.focus();
     if (name === 'keys') renderKeys();
+    if (compact) fitWindow();
   }
   $('shotBack').addEventListener('click', () => show('main'));
   $('keysBack').addEventListener('click', () => show('main'));
@@ -150,6 +179,7 @@
     if (!tab) setNote('Couldn’t find the page you were on. Close this and click the icon again.');
     else if (!usable) setNote('The browser doesn’t let extensions work on this kind of page, so only some tools are available.');
     render();
+    try { applyCompact(!!(await chrome.storage.local.get(VIEW_KEY))[VIEW_KEY], { fit: true }); } catch (_) {}
     const first = $('main').querySelector('button.tile:not(:disabled)');
     if (first) first.focus();
 
