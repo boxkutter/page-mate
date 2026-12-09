@@ -69,7 +69,7 @@ const PAGE = '<!doctype html><html><head><meta charset="utf-8"><title>Recorder T
   await press('e');
   s = await state();
   check('choosing Record replaces the tool icons with the recorder', s.rec && !s.grid, JSON.stringify({ grid: s.grid, rec: s.rec }));
-  check('…it offers the options and a Start button', /Record screen/.test(s.text) && /Microphone/.test(s.text) && /Start recording/.test(s.text) && /countdown/.test(s.text), s.text.replace(/\n/g, ' | ').slice(0, 120));
+  check('…it offers the options and a Start button', /Screen \+ camera/.test(s.text) && /Microphone/.test(s.text) && /Start recording/.test(s.text) && /countdown/.test(s.text), s.text.replace(/\n/g, ' | ').slice(0, 120));
   check('…Start has the keyboard focus', s.focus === 'Start recording' || /Start/.test(s.focus || ''), s.focus);
   const small = await page.evaluate(() => { const r = document.getElementById('ko-dock-host').shadowRoot.querySelector('.dock').getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height) }; });
   check('the box stays small while recording options are shown', small.w <= 270 && small.h < 360, JSON.stringify(small));

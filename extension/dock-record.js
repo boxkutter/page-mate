@@ -3,7 +3,7 @@
 // uploaded), but it runs in the page that holds the toolbox, because the browser only shows that dialog from a page you just clicked.
 // So a page reload or leaving the page ends the recording; the toolbox says so, and asks before you leave.
 //
-// Needs record-core.js, zip.js, evidence.js, trust.js and seal.js loaded first (the background script injects them).
+// Needs record-core.js, record-compose.js, zip.js, evidence.js, trust.js and seal.js loaded first (the background script injects them).
 (function (root) {
   const R = root.KORecord;
   const PREF_KEY = 'ko:recOpts';
@@ -16,9 +16,9 @@
   // box: the element to fill. api: { el, icon, kbd, send, exit }
   function mount(box, api) {
     const { el, icon, kbd, send } = api;
-    const prefs = { sys: true, mic: false, count: true, quality: '', format: 'webm' };
+    const prefs = { mode: 'screen', camCorner: 'br', camShape: 'circle', camSize: 'm', sys: true, mic: false, count: true, quality: '', format: 'webm' };
     const S = { phase: 'idle', msg: '', msgKind: '', display: null, mic: null, ctx: null, rec: null, chunks: [], bytes: 0, clock: null, tick: null, count: 3, countTimer: null,
-      blob: null, info: null, sha: '', fileName: '', startedAt: null, meta: null, warned: false, saved: false, confirmLeave: false, sealing: false };
+      compose: null, primary: null, blob: null, info: null, sha: '', fileName: '', startedAt: null, meta: null, warned: false, saved: false, confirmLeave: false, sealing: false };
     let ui = {};
 
     chrome.storage.local.get(PREF_KEY).then(r => { Object.assign(prefs, r[PREF_KEY] || {}); if (S.phase === 'idle') render(); }).catch(() => {});
@@ -36,11 +36,11 @@
       i.addEventListener('change', () => { prefs[key] = i.checked; savePrefs(); });
       return el('label', { class: 'chk' }, i, el('span', { text: label }));
     };
-    const select = (key, label, options) => {
+    const select = (key, label, options, after) => {
       const s = el('select', { 'aria-label': label });
       for (const [v, t] of options) s.append(el('option', { value: v, text: t }));
       s.value = prefs[key];
-      s.addEventListener('change', () => { prefs[key] = s.value; savePrefs(); });
+      s.addEventListener('change', () => { prefs[key] = s.value; savePrefs(); if (after) after(); });
       return el('label', { class: 'sel' }, label + ' ', s);
     };
 
@@ -57,10 +57,17 @@
     // ---- idle: options
     function viewIdle() {
       const can = root.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia && root.MediaRecorder;
-      box.replaceChildren(head('Record screen', true),
-        el('p', { class: 'note', text: can ? 'You choose a screen, a window or a tab in the browser’s own dialog. Nothing is uploaded.' : 'This page can’t record the screen from here (the browser needs a secure https page). Use the recorder window instead.' }),
-        can ? check('sys', 'Sound from the screen or tab') : null, can ? check('mic', 'Microphone') : null, can ? check('count', '3-second countdown') : null,
-        can ? el('div', { class: 'row2' }, select('quality', 'Quality', [['', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['max', 'Max']]), select('format', 'Format', [['webm', 'WebM'], ['mp4', 'MP4']])) : null,
+      const P = R.modeParts(prefs.mode);
+      const note = !can ? 'This page can’t record from here (the browser needs a secure https page). Use the recorder window instead.'
+        : P.micOnly ? 'Records your voice. The browser asks to use the microphone. Nothing is uploaded.'
+        : P.screen && P.camera ? 'You choose a screen, a window or a tab, and your camera shows in a corner, so you can narrate as you show the screen. Nothing is uploaded.'
+        : P.camera ? 'Records your camera. The browser asks to use it. Nothing is uploaded.'
+        : 'You choose a screen, a window or a tab in the browser’s own dialog. Nothing is uploaded.';
+      box.replaceChildren(head('Record', true), el('p', { class: 'note', text: note }),
+        can ? select('mode', 'Record', [['screen', 'Screen'], ['screencam', 'Screen + camera'], ['cam', 'Camera only'], ['audio', 'Voice only']], render) : null,
+        can && P.screen && P.camera ? el('div', { class: 'row2' }, select('camCorner', 'Camera', [['br', 'Bottom right'], ['bl', 'Bottom left'], ['tr', 'Top right'], ['tl', 'Top left']]), select('camShape', 'Shape', [['circle', 'Circle'], ['square', 'Square']]), select('camSize', 'Size', [['s', 'Small'], ['m', 'Medium'], ['l', 'Large']])) : null,
+        can && P.screen ? check('sys', 'Sound from the screen or tab') : null, can && !P.micOnly ? check('mic', 'Microphone (to narrate)') : null, can ? check('count', '3-second countdown') : null,
+        can ? el('div', { class: 'row2' }, P.micOnly ? null : select('quality', 'Quality', [['', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['max', 'Max']]), select('format', 'Format', [['webm', 'WebM'], ['mp4', 'MP4']])) : null,
         el('div', { class: 'row' }, can ? btn('Start recording', 'record', begin, 'r', true) : null, btn('Recorder window', null, () => send({ type: 'ko-rec-window' }), 'w')),
         statusEl());
       const first = box.querySelector('.btn.main') || box.querySelector('.btn');
@@ -68,7 +75,7 @@
     }
 
     function viewChoosing() {
-      box.replaceChildren(head('Record screen', false), el('p', { class: 'note', text: 'Choose what to share in the browser’s dialog…' }),
+      box.replaceChildren(head('Record', false), el('p', { class: 'note', text: R.modeParts(prefs.mode).screen ? 'Choose what to share in the browser’s dialog…' : 'Allow the ' + (R.modeParts(prefs.mode).camera ? 'camera' : 'microphone') + ' in the browser’s prompt…' }),
         el('div', { class: 'row' }, btn('Cancel', null, () => { cleanup(); setPhase('idle'); }, 'c')), statusEl());
     }
 
@@ -81,11 +88,13 @@
       const paused = S.phase === 'paused';
       ui.clock = el('div', { class: 'big', text: '0:00' });
       ui.size = el('div', { class: 'note', text: '' });
+      const showCam = S.meta && S.meta.camera && !S.display;
+      if (showCam) { ui.pv = el('video', { muted: true, playsinline: true, style: 'width:100%;max-height:120px;border-radius:8px;background:#000;transform:scaleX(-1)' }); ui.pv.muted = true; ui.pv.srcObject = new MediaStream(S.mic.getVideoTracks()); ui.pv.play().catch(() => {}); }
       box.replaceChildren(
         el('div', { class: 'ph' }, el('span', { class: 'rdot' + (paused ? ' paused' : '') }), el('span', { text: paused ? 'Paused' : 'Recording' })),
-        ui.clock, ui.size,
+        ui.clock, ui.size, ui.pv || null,
         el('div', { class: 'row' }, btn(paused ? 'Resume' : 'Pause', paused ? 'play' : 'pause', togglePause, 'p'), btn('Stop', 'stop', stop, 's', true)),
-        el('p', { class: 'note', text: 'Keeps recording while you scroll. Reloading or leaving this page stops it.' }), statusEl());
+        el('p', { class: 'note', text: (S.display ? 'Keeps recording while you scroll. ' : '') + 'Reloading or leaving this page stops it.' }), statusEl());
       const f = box.querySelector('.btn.main'); if (f) f.focus();
     }
     function updateLive() {
@@ -138,42 +147,78 @@
     // ---- recording
     function cleanup() {
       clearInterval(S.countTimer); S.countTimer = null;
+      if (S.compose) { S.compose.stop(); S.compose = null; }
       for (const s of [S.display, S.mic]) if (s) for (const t of s.getTracks()) { t.onended = null; t.stop(); }
       if (S.ctx) S.ctx.close().catch(() => {});
       S.display = S.mic = S.ctx = null;
     }
 
+    // A worker's timer isn't slowed when the page is in the background. A page's own security rules may refuse a worker made here;
+    // the compositor then falls back to a normal timer.
+    const makeWorker = () => {
+      const url = URL.createObjectURL(new Blob(['let t=null;onmessage=e=>{clearInterval(t);t=null;if(e.data&&e.data.ms)t=setInterval(()=>postMessage(0),e.data.ms)}'], { type: 'text/javascript' }));
+      const w = new Worker(url); setTimeout(() => URL.revokeObjectURL(url), 5000); return w;
+    };
+
     async function begin() {
-      const pick = R.pickMime(t => MediaRecorder.isTypeSupported(t), prefs.format);
-      if (!pick) return say('This browser can’t record video here.', 'err');
-      const note = pick.format !== prefs.format ? 'This browser can’t make ' + prefs.format.toUpperCase() + ' files, so it will make ' + pick.format.toUpperCase() + '.' : '';
+      const mode = prefs.mode, parts = R.modeParts(mode), wantMic = parts.micOnly || prefs.mic;
+      const pick = parts.micOnly ? R.pickAudioMime(t => MediaRecorder.isTypeSupported(t), prefs.format) : R.pickMime(t => MediaRecorder.isTypeSupported(t), prefs.format);
+      if (!pick) return say('This browser can’t record ' + (parts.micOnly ? 'sound' : 'video') + ' here.', 'err');
+      const notes = [];
+      if (pick.format !== prefs.format) notes.push('This browser can’t make ' + prefs.format.toUpperCase() + ' files, so it will make ' + pick.format.toUpperCase() + '.');
       clearTake();
       setPhase('choosing');
-      let display;
-      try {
-        display = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 30 } }, audio: !!prefs.sys });
-      } catch (e) {
-        setPhase('idle', e && e.name === 'NotAllowedError' ? 'Nothing was shared, so nothing is being recorded.' : 'Couldn’t start: ' + (e && e.message || e), e && e.name === 'NotAllowedError' ? '' : 'err');
-        return;
+      let display = null;
+      if (parts.screen) {
+        try {
+          display = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 30 } }, audio: !!prefs.sys });
+        } catch (e) {
+          setPhase('idle', e && e.name === 'NotAllowedError' ? 'Nothing was shared, so nothing is being recorded.' : 'Couldn’t start: ' + (e && e.message || e), e && e.name === 'NotAllowedError' ? '' : 'err');
+          return;
+        }
       }
-      let mic = null, micNote = '';
-      if (prefs.mic) {
-        try { mic = await navigator.mediaDevices.getUserMedia({ audio: true }); }
-        catch (e) { micNote = 'The microphone wasn’t available (' + (e && e.message || e) + '); recording without it.'; }
+      let mic = null;
+      if (parts.camera || wantMic) {
+        try {
+          mic = await navigator.mediaDevices.getUserMedia({
+            video: parts.camera ? { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' } : false,
+            audio: wantMic ? { echoCancellation: true, noiseSuppression: true } : false
+          });
+        } catch (e) {
+          const why = e && e.name === 'NotAllowedError' ? 'permission was not given' : (e && e.message || e);
+          if (!display) { setPhase('idle', 'Couldn’t start: the ' + (parts.camera ? 'camera' : 'microphone') + ' wasn’t available (' + why + ').', 'err'); return; }
+          notes.push('The ' + (parts.camera ? 'camera' + (wantMic ? ' and microphone' : '') : 'microphone') + ' wasn’t available (' + why + '); recording the screen without ' + (parts.camera || wantMic ? 'it' : '') + '.');
+          mic = null;
+        }
       }
+      const camTrack = mic && mic.getVideoTracks()[0] || null, micTracks = mic ? mic.getAudioTracks() : [];
       S.display = display; S.mic = mic;
-      const tracks = [...display.getVideoTracks()];
-      const hasSys = display.getAudioTracks().length > 0;
-      if (hasSys || mic) {
+      const tracks = [];
+      let vs = {}, overlay = null;
+      try {
+        if (display && camTrack) {
+          overlay = { corner: prefs.camCorner, shape: prefs.camShape, size: prefs.camSize };
+          S.compose = await root.KOCompose.make(display.getVideoTracks()[0], camTrack, overlay, 30, makeWorker);
+          tracks.push(S.compose.track);
+          vs = { ...display.getVideoTracks()[0].getSettings(), width: S.compose.width, height: S.compose.height, frameRate: 30 };
+        } else if (display) { tracks.push(display.getVideoTracks()[0]); vs = display.getVideoTracks()[0].getSettings(); }
+        else if (camTrack) { tracks.push(camTrack); vs = { ...camTrack.getSettings(), displaySurface: 'camera' }; }
+        else vs = { displaySurface: 'audio' };
+      } catch (e) { cleanup(); setPhase('idle', 'Couldn’t start: ' + (e && e.message || e), 'err'); return; }
+      const sysTracks = display ? display.getAudioTracks() : [];
+      const hasSys = sysTracks.length > 0, hasMic = micTracks.length > 0;
+      if (hasSys || hasMic) {
         S.ctx = new AudioContext();
         const dest = S.ctx.createMediaStreamDestination();
-        if (hasSys) S.ctx.createMediaStreamSource(new MediaStream(display.getAudioTracks())).connect(dest);
-        if (mic) S.ctx.createMediaStreamSource(mic).connect(dest);
+        if (hasSys) S.ctx.createMediaStreamSource(new MediaStream(sysTracks)).connect(dest);
+        if (hasMic) S.ctx.createMediaStreamSource(new MediaStream(micTracks)).connect(dest);
         tracks.push(...dest.stream.getAudioTracks());
       }
-      S.meta = { mime: pick.mime, hasSys, hasMic: !!mic, vs: display.getVideoTracks()[0].getSettings(), recStream: new MediaStream(tracks) };
-      display.getVideoTracks()[0].onended = () => { if (S.phase === 'recording' || S.phase === 'paused') stop(); else if (S.phase === 'counting') { cleanup(); setPhase('idle', 'Sharing stopped, so nothing was recorded.'); } };
-      S.msg = [note, micNote].filter(Boolean).join(' ');
+      if (!tracks.length) { cleanup(); setPhase('idle', 'Nothing to record: no picture or sound was available.', 'err'); return; }
+      S.primary = display ? display.getVideoTracks()[0] : camTrack || micTracks[0];
+      S.meta = { mime: pick.mime, hasSys, hasMic, vs, overlay, camera: !!camTrack, audioOnly: parts.micOnly, recStream: new MediaStream(tracks) };
+      S.primary.onended = () => { if (S.phase === 'recording' || S.phase === 'paused') stop(); else if (S.phase === 'counting') { cleanup(); setPhase('idle', 'Sharing stopped, so nothing was recorded.'); } };
+      S.msg = notes.join(' ');
       if (prefs.count) countdown(); else startRecording();
     }
 
@@ -181,7 +226,7 @@
       S.count = 3; setPhase('counting');
       S.countTimer = setInterval(() => {
         S.count--;
-        if (S.count <= 0) { clearInterval(S.countTimer); S.countTimer = null; if (S.display && S.display.getVideoTracks()[0].readyState === 'live') startRecording(); else { cleanup(); setPhase('idle', 'Sharing stopped, so nothing was recorded.'); } }
+        if (S.count <= 0) { clearInterval(S.countTimer); S.countTimer = null; if (S.primary && S.primary.readyState === 'live') startRecording(); else { cleanup(); setPhase('idle', 'Sharing stopped, so nothing was recorded.'); } }
         else if (ui.count) ui.count.textContent = String(S.count);
       }, 1000);
     }
@@ -189,7 +234,7 @@
     function startRecording() {
       const opts = { mimeType: S.meta.mime };
       const br = R.bitrateFor(prefs.quality);
-      if (br) opts.videoBitsPerSecond = br;
+      if (br && !S.meta.audioOnly) opts.videoBitsPerSecond = br;
       const rec = new MediaRecorder(S.meta.recStream, opts);
       S.rec = rec; S.chunks = []; S.bytes = 0; S.warned = false;
       rec.ondataavailable = e => {
@@ -225,7 +270,7 @@
       S.info = R.buildInfo({
         startedAt: ci.startedAt, stoppedAt: ci.stoppedAt, activeMs: S.clock.activeMs(ci.stoppedAt), pausedMs: ci.pausedMs, pauses: ci.pauses,
         fileName: S.fileName, mime, size: S.blob.size, width: vs.width, height: vs.height, frameRate: vs.frameRate ? Math.round(vs.frameRate) : null,
-        bitrate: R.bitrateFor(prefs.quality) || null, surface: vs.displaySurface, pageUrl: location.href, pageTitle: document.title,
+        bitrate: S.meta.audioOnly ? null : R.bitrateFor(prefs.quality) || null, surface: vs.displaySurface, cameraOverlay: S.meta.overlay, pageUrl: location.href, pageTitle: document.title,
         systemAudio: S.meta.hasSys, microphone: S.meta.hasMic, userAgent: navigator.userAgent, adjustments: made.adjustments
       });
       cleanup();
@@ -266,11 +311,11 @@
         chrome.storage.sync.set({ capBy: by, capSign: f.sign.checked, capTimestamp: f.stamp.checked }).catch(() => {});
         say('Preparing…');
         const files = [
-          { name: S.fileName, data: S.blob, description: 'The screen recording exactly as the browser produced it' },
+          { name: S.fileName, data: S.blob, description: 'The recording exactly as the browser produced it' },
           { name: 'recording-info.json', data: JSON.stringify({ ...S.info, sha256_of_recording: S.sha }, null, 2) + '\n', description: 'When it started and stopped, how long, what was shared, whether sound was on' }
         ];
         const key = f.sign.checked ? await KNSeal.getSigningKey(true) : null;
-        const info = { toolVersion: chrome.runtime.getManifest().version, case: caseName, capturedBy: by, capturedAt: S.startedAt, url: location.href, title: document.title || S.fileName, userAgent: navigator.userAgent, highlights: 0, examinerNote: note, extra: { kind: 'screen recording', recorded_seconds: S.info.recorded_seconds } };
+        const info = { toolVersion: chrome.runtime.getManifest().version, case: caseName, capturedBy: by, capturedAt: S.startedAt, url: location.href, title: document.title || S.fileName, userAgent: navigator.userAgent, highlights: 0, examinerNote: note, extra: { kind: S.meta && S.meta.audioOnly ? 'audio recording' : S.meta && S.meta.camera && !S.meta.overlay ? 'camera recording' : 'screen recording', recorded_seconds: S.info.recorded_seconds } };
         const res = await KNSeal.build({ files, info, signing: key, tsaUrl: tsa, onStatus: say, fetchImpl: tsa ? relayFetch : undefined });
         const base = R.fileBase(document.title, S.startedAt).replace(/^Recording/, 'Evidence recording');
         say('Packing the .zip…');

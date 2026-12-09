@@ -53,42 +53,7 @@
     syncMode();
   }
 
-  // Draws the screen with the camera in a corner onto a canvas and records that. The timer runs in a worker because a page in the
-  // background (you are teaching from another window) would otherwise get its timers slowed to about once a second.
-  async function makeCompositor(screenTrack, camTrack, opt, fps) {
-    const vid = track => { const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.srcObject = new MediaStream([track]); return v; };
-    const sv = vid(screenTrack), cv = vid(camTrack);
-    await Promise.all([sv, cv].map(v => new Promise(res => { const done = () => res(); v.addEventListener('loadedmetadata', done, { once: true }); setTimeout(done, 4000); v.play().catch(() => {}); })));
-    const ss = screenTrack.getSettings();
-    const canvas = document.createElement('canvas');
-    canvas.width = (sv.videoWidth || ss.width || 1280) & ~1; canvas.height = (sv.videoHeight || ss.height || 720) & ~1;
-    const ctx = canvas.getContext('2d', { alpha: false });
-    const worker = new Worker('tick-worker.js');
-    const draw = () => {
-      const cw = canvas.width, ch = canvas.height;
-      ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cw, ch);
-      if (sv.videoWidth) { const f = R.fitInside(cw, ch, sv.videoWidth, sv.videoHeight); ctx.drawImage(sv, f.x, f.y, f.w, f.h); }
-      if (cv.videoWidth && camTrack.readyState === 'live') {
-        const L = R.overlayLayout(cw, ch, { w: cv.videoWidth, h: cv.videoHeight }, opt);
-        ctx.save();
-        ctx.beginPath();
-        if (L.shape === 'circle') ctx.arc(L.x + L.d / 2, L.y + L.d / 2, L.d / 2, 0, Math.PI * 2);
-        else if (ctx.roundRect) ctx.roundRect(L.x, L.y, L.d, L.d, L.d * 0.1); else ctx.rect(L.x, L.y, L.d, L.d);
-        ctx.clip();
-        ctx.drawImage(cv, L.sx, L.sy, L.side, L.side, L.x, L.y, L.d, L.d);
-        ctx.restore();
-        ctx.beginPath();   // a thin white ring so the picture stands out from whatever is behind it
-        if (L.shape === 'circle') ctx.arc(L.x + L.d / 2, L.y + L.d / 2, L.d / 2, 0, Math.PI * 2);
-        else if (ctx.roundRect) ctx.roundRect(L.x, L.y, L.d, L.d, L.d * 0.1); else ctx.rect(L.x, L.y, L.d, L.d);
-        ctx.lineWidth = Math.max(2, Math.round(L.d * 0.02)); ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.stroke();
-      }
-    };
-    draw();
-    worker.onmessage = draw;
-    worker.postMessage({ ms: Math.round(1000 / fps) });
-    const stream = canvas.captureStream(fps);
-    return { track: stream.getVideoTracks()[0], width: canvas.width, height: canvas.height, stop() { worker.postMessage({ ms: 0 }); worker.terminate(); for (const t of stream.getTracks()) t.stop(); sv.srcObject = cv.srcObject = null; } };
-  }
+  const makeCompositor = (screenTrack, camTrack, opt, fps) => KOCompose.make(screenTrack, camTrack, opt, fps, () => new Worker('tick-worker.js'));
 
   async function begin() {
     $('start').disabled = true;

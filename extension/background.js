@@ -899,7 +899,7 @@ async function ensureDock(tabId) {
   const pong = await toTab(tabId, { type: 'ko-dock-ping' });
   if (pong && pong.alive) return true;
   try {
-    await chrome.scripting.executeScript({ target: { tabId }, files: ['toolbox-core.js', 'osint-core.js', 'record-core.js', 'zip.js', 'evidence.js', 'trust.js', 'seal.js', 'dock-record.js', 'dock.js'] });
+    await chrome.scripting.executeScript({ target: { tabId }, files: ['toolbox-core.js', 'osint-core.js', 'record-core.js', 'record-compose.js', 'zip.js', 'evidence.js', 'trust.js', 'seal.js', 'dock-record.js', 'dock.js'] });
     return true;
   } catch (_) { return false; }
 }

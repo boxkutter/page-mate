@@ -8,7 +8,7 @@ All notable changes to PageMate. (Versions before the rename were called "Kokoro
   as a circle or square in the corner you choose (small, medium or large), so you can narrate while showing the screen and the mouse, for teaching. Tick
   *Include my microphone* to be heard (mixed with any tab sound). Your choices are remembered. The two pictures are combined in the browser while
   recording, and `recording-info.json` says so. Nothing is uploaded and no new permission is needed (the browser asks for the camera and microphone).
-  The toolbox's small recorder is unchanged: use **Recorder window** for camera and voice.
+  The toolbox's small recorder has the same choices (Screen, Screen + camera, Camera only, Voice only); the camera and microphone prompts then come from the page you are on.
 
 ## 1.12.0
 - Faster on long pages: **translating a page now works on what is near the screen** (about a screenful either side) and translates the rest as you scroll
