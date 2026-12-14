@@ -192,6 +192,61 @@
     return { blob: new Blob(parts, { type: mime }), mime };
   }
 
+  // ---- Vimeo ----
+  // A Vimeo player page carries the whole video's stream address in its own source (window.playerConfig), so the
+  // full video can be offered without playing it, instead of the pieces the player asks for as it plays.
+
+  // { id, hash } from a Vimeo address (embed or page), or null.
+  function vimeoRef(url) {
+    let u;
+    try { u = new URL(url); } catch (_) { return null; }
+    if (!/^(player\.)?vimeo\.com$/i.test(u.hostname.replace(/^www\./i, ''))) return null;
+    const seg = u.pathname.split('/').filter(Boolean);
+    let i = seg.findIndex((s, n) => /^videos?$/i.test(s) && /^\d{5,}$/.test(seg[n + 1] || ''));
+    i = i >= 0 ? i + 1 : seg.findIndex(s => /^\d{5,}$/.test(s));
+    if (i < 0) return null;
+    const next = seg[i + 1] || '';
+    const hash = u.searchParams.get('h') || (/^[0-9a-f]{8,12}$/i.test(next) ? next : '');
+    return { id: seg[i], hash };
+  }
+
+  const vimeoPlayerUrl = ref => 'https://player.vimeo.com/video/' + ref.id + (ref.hash ? '?h=' + encodeURIComponent(ref.hash) : '');
+
+  // The JSON object that follows "window.playerConfig = " (found by counting braces, ignoring those inside strings).
+  function extractJsonAfter(text, marker) {
+    const at = text.indexOf(marker);
+    if (at < 0) return null;
+    const start = text.indexOf('{', at + marker.length);
+    if (start < 0) return null;
+    let depth = 0, inStr = false;
+    for (let i = start; i < text.length; i++) {
+      const c = text[i];
+      if (inStr) { if (c === '\\') i++; else if (c === '"') inStr = false; continue; }
+      if (c === '"') inStr = true;
+      else if (c === '{') depth++;
+      else if (c === '}' && --depth === 0) { try { return JSON.parse(text.slice(start, i + 1)); } catch (_) { return null; } }
+    }
+    return null;
+  }
+
+  // { hls, dash, title, duration, poster } from a Vimeo player page, or null when it holds no stream.
+  function parseVimeoPlayer(html) {
+    const cfg = extractJsonAfter(String(html || ''), 'playerConfig = ') || extractJsonAfter(String(html || ''), 'playerConfig=');
+    const files = cfg && cfg.request && cfg.request.files;
+    if (!files) return null;
+    const pick = f => {
+      if (!f || !f.cdns) return '';
+      const c = f.cdns[f.default_cdn] || f.cdns[Object.keys(f.cdns)[0]];
+      return c ? c.avc_url || c.url || '' : '';
+    };
+    const hls = pick(files.hls), dash = pick(files.dash);
+    if (!hls && !dash) return null;
+    const v = cfg.video || {};
+    const thumbs = v.thumbs || {};
+    const poster = thumbs['640'] || thumbs.base || thumbs[Object.keys(thumbs)[0]] || '';
+    return { hls, dash, title: String(v.title || ''), duration: Number(v.duration) || 0, poster: /^https:/.test(poster) ? poster : '' };
+  }
+
   // ---- saving ----
 
   // Saves via the downloads API (lets us pick a sub-folder) when permitted;
@@ -252,7 +307,7 @@
     });
   }
 
-  const api = { sanitizeName, sanitizePath, guessExt, kindOfUrl, fmtBytes, fmtDuration, setReferers, clearReferers, removeRules, clearStaleRules, fetchBuffer, fetchText, fetchBlob, saveBlob, downloadUrl, HttpError };
+  const api = { vimeoRef, vimeoPlayerUrl, parseVimeoPlayer, sanitizeName, sanitizePath, guessExt, kindOfUrl, fmtBytes, fmtDuration, setReferers, clearReferers, removeRules, clearStaleRules, fetchBuffer, fetchText, fetchBlob, saveBlob, downloadUrl, HttpError };
   root.KRMedia = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof self !== 'undefined' ? self : globalThis);

@@ -445,15 +445,25 @@
     }
     if (it.kind === 'hls') {
       let pl = KRHls.parsePlaylist(await M.fetchText(it.url, { signal }), it.url);
+      let audioPl = null;
       if (pl.type === 'master') {
         if (pl.drm) throw new Error('it is DRM-protected');
         const v = pl.variants[0];
         if (!v) throw new Error('the stream lists no video qualities');
-        if (KRHls.audioFor(pl, v)) throw new Error('its sound is a separate stream, which this version can’t combine yet');
+        const a = KRHls.audioFor(pl, v);
+        if (a) audioPl = KRHls.parsePlaylist(await M.fetchText(a.uri, { signal }), a.uri);
         pl = KRHls.parsePlaylist(await M.fetchText(v.uri, { signal }), v.uri);
       }
       const io = { fetch: (u, o) => M.fetchBuffer(u, { ...o, signal }) };
-      const r = await KRHls.downloadMedia(pl, io, { signal, onProgress: p => report(0.9 * p.done / p.total, M.fmtBytes(p.bytes)) });
+      const share = audioPl ? 0.6 : 0.9;
+      const r = await KRHls.downloadMedia(pl, io, { signal, onProgress: p => report(share * p.done / p.total, M.fmtBytes(p.bytes)) });
+      if (audioPl) {
+        // The sound is a stream of its own: fetch it too and combine the two into one MP4.
+        const ar = await KRHls.downloadMedia(audioPl, io, { signal, onProgress: p => report(share + 0.3 * p.done / p.total, M.fmtBytes(p.bytes)) });
+        report(0.92, 'combining picture and sound');
+        try { return { blob: (await KRMux.mergeToMp4(r.blob, ar.blob)).blob, ext: 'mp4' }; }
+        catch (e) { throw new Error('its sound is a separate stream that couldn’t be combined (' + errText(e) + ')'); }
+      }
       try {
         report(0.92, 'converting to MP4');
         return { blob: (await KRMux.toMp4(r.blob)).blob, ext: 'mp4' };
@@ -608,6 +618,49 @@
   let braveName = 'chrome';
 
   const keyOf = url => url.split('#')[0];
+
+  // Vimeo players ask for a video a few seconds at a time, so what the network shows is only the part already played.
+  // The player page itself names the whole video's stream, so it is read here, once per video, without playing anything.
+  let vimeoItems = [];
+  const vimeoCache = new Map();   // "id/hash" -> { info: parsed player page, at } (kept only when it worked)
+
+  function vimeoCandidates(frames, tab) {
+    const found = new Map();
+    const add = (url, o) => {
+      const ref = M.vimeoRef(url);
+      if (!ref) return;
+      const k = ref.id + '/' + ref.hash;
+      if (!found.has(k)) found.set(k, { ref, ...o });
+    };
+    for (const f of frames) for (const fr of f.frames || []) add(fr.src, { referer: f.url, frameId: f.frameId, frameUrl: f.url, elementId: fr.id, title: fr.title });
+    for (const f of frames) add(f.url, { referer: (tab && tab.url) || f.url, frameId: f.frameId, frameUrl: f.url });
+    if (tab && tab.url) add(tab.url, { referer: tab.url, frameId: 0, frameUrl: tab.url });
+    return [...found.values()];
+  }
+
+  async function resolveVimeo() {
+    vimeoItems = [];
+    if (!state.hosts) return;
+    const cands = vimeoCandidates(lastFrames, state.tab);
+    if (!cands.length) return;
+    // The player page may only answer when it looks embedded in the page that shows it.
+    await M.setReferers('vimeo', cands.map(c => ({ url: M.vimeoPlayerUrl(c.ref), referer: c.referer })));
+    await Promise.all(cands.map(async c => {
+      const k = c.ref.id + '/' + c.ref.hash;
+      let hit = vimeoCache.get(k);
+      // The stream addresses Vimeo hands out are signed and expire, so an old answer is asked for again.
+      if (!hit || Date.now() - hit.at > 20 * 60 * 1000) {
+        let info = null;
+        try { info = M.parseVimeoPlayer(await M.fetchText(M.vimeoPlayerUrl(c.ref))); } catch (_) {}
+        hit = info ? { info, at: Date.now() } : null;
+        if (hit) vimeoCache.set(k, hit); else vimeoCache.delete(k);
+      }
+      if (!hit) return;
+      const info = hit.info;
+      vimeoItems.push({ url: info.hls || info.dash, kind: info.hls ? 'hls' : 'dash', title: info.title || c.title, duration: info.duration, poster: info.poster,
+        frameId: c.frameId, frameUrl: c.frameUrl, referer: c.referer, elementId: c.elementId, from: 'vimeo' });
+    }));
+  }
   const kalturaManifest = k => 'https://cdnapisec.kaltura.com/p/' + k.pid + '/sp/' + k.pid + '00/playManifest/entryId/' + encodeURIComponent(k.entry) + '/format/applehttp/protocol/https/a.m3u8';
 
   function buildItems(frames, sniffed, tab) {
@@ -641,6 +694,12 @@
     }
     for (const s of sniffed) {
       add({ url: s.url, kind: s.kind, size: s.size, mime: s.mime, frameId: s.frameId, referer: s.referer, at: s.at, title: '', from: 'network' });
+    }
+    // Vimeo: the whole video, found without playing it. What the player has fetched so far (pieces and
+    // playlists on Vimeo's own CDN) is the same video in parts, so it isn't listed as well.
+    if (vimeoItems.length) {
+      for (const [k, it] of [...map]) if (it.from === 'network' && /(^|\.)vimeocdn\.com$/i.test(hostOf(it.url))) map.delete(k);
+      for (const it of vimeoItems) add(it);
     }
     // Kaltura "click to start" players have no <video> until played. The public play-manifest address
     // for the entry usually works, so offer it up front; a stream actually seen on the network replaces it.
@@ -701,6 +760,7 @@
       problem = pageError(e);
       lastFrames = [];
     }
+    if (!problem) { try { await resolveVimeo(); } catch (_) { vimeoItems = []; } }
     scanning = false;
     $('rescan').disabled = false; $('rescanAudio').disabled = false;
     await refreshItems(problem);
@@ -967,13 +1027,15 @@
       }
     }
     const io = { fetch: (u, o) => M.fetchBuffer(u, { ...o, signal }) };
-    const part = async (playlist, suffix, from, to, what) => {
+    const fetchPart = (playlist, from, to, what, dlShare) => KRHls.downloadMedia(playlist, io, {
+      signal,
+      onProgress: p => { ui.progress(from + (to - from) * dlShare * (p.done / p.total)); ui.setNote(what + ': piece ' + p.done + ' of ' + p.total + ' · ' + M.fmtBytes(p.bytes)); }
+    });
+    // pre: a download already made (when combining was tried first and didn't work out).
+    const part = async (playlist, suffix, from, to, what, pre) => {
       const span = to - from;
       const dlShare = convertOn() ? 0.8 : 1; // leave room for the conversion step
-      const r = await KRHls.downloadMedia(playlist, io, {
-        signal,
-        onProgress: p => { ui.progress(from + span * dlShare * (p.done / p.total)); ui.setNote(what + ': piece ' + p.done + ' of ' + p.total + ' · ' + M.fmtBytes(p.bytes)); }
-      });
+      const r = pre || await fetchPart(playlist, from, to, what, dlShare);
       let blob = r.blob, ext = r.ext, converted = false, why = '';
       if (convertOn()) {
         try {
@@ -988,13 +1050,29 @@
       await M.saveBlob(blob, dir + '/' + base + suffix + '.' + ext, { useDownloads: state.downloads });
       return { ext, converted, why };
     };
-    const video = await part(mediaPl, '', 0, audio ? 0.85 : 1, 'Downloading');
+    // Picture and sound come as two streams: fetch both and combine them into ONE MP4 (no re-encoding).
+    let vr = null, ar = null, mergeWhy = '';
+    if (audio && !audioOnly && convertOn()) {
+      const aPl = KRHls.parsePlaylist(await M.fetchText(audio.uri, { signal }), audio.uri);
+      vr = await fetchPart(mediaPl, 0, 0.7, 'Downloading', 1);
+      ar = await fetchPart(aPl, 0.7, 0.85, 'Downloading audio', 1);
+      try {
+        ui.setNote('Combining picture and sound into one MP4…');
+        const m = await KRMux.mergeToMp4(vr.blob, ar.blob, { onProgress: p => ui.progress(0.85 + 0.15 * p) });
+        await M.saveBlob(m.blob, dir + '/' + base + '.mp4', { useDownloads: state.downloads });
+        return 'Saved ' + base + label + '.mp4 (picture and sound combined into one MP4, no quality change)';
+      } catch (e) {
+        if (e.name === 'AbortError' || signal.aborted) throw e;
+        mergeWhy = errText(e);
+      }
+    }
+    const video = await part(mediaPl, '', 0, audio ? 0.85 : 1, 'Downloading', vr);
     let msg = 'Saved ' + base + label + '.' + video.ext + (video.converted ? (audioOnly ? ' (sound only, no quality change)' : ' (converted to MP4, no quality change)') : '');
     if (video.why) msg += ' — couldn’t convert to MP4: ' + video.why;
     if (audio) {
       const aPl = KRHls.parsePlaylist(await M.fetchText(audio.uri, { signal }), audio.uri);
-      const a = await part(aPl, ' (audio)', 0.85, 1, 'Downloading audio');
-      msg += ' and ' + base + ' (audio).' + a.ext + ' — this stream keeps sound in a separate file; combine them with: ffmpeg -i ' +
+      const a = await part(aPl, ' (audio)', 0.85, 1, 'Downloading audio', ar);
+      msg += ' and ' + base + ' (audio).' + a.ext + ' — this stream keeps sound in a separate file' + (mergeWhy ? ' (couldn’t combine them here: ' + mergeWhy + ')' : '') + '; combine them with: ffmpeg -i ' +
         shQuote(base + '.' + video.ext) + ' -i ' + shQuote(base + ' (audio).' + a.ext) + ' -c copy ' + shQuote(base + ' merged.mp4');
     } else if (video.ext === 'ts') {
       msg += ' (a .ts file plays in VLC / mpv; to convert: ffmpeg -i ' + shQuote(base + '.ts') + ' -c copy ' + shQuote(base + '.mp4') + ')';

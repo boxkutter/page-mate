@@ -2,6 +2,18 @@
 
 All notable changes to PageMate. (Versions before the rename were called "Kokoro Page Reader".)
 
+## 1.14.2
+- Fixed: **streams that keep their sound in a separate file (Vimeo's do) now download as ONE MP4** with picture and sound together, instead of two files.
+  The two parts are copied into one file without re-encoding, so quality is unchanged. If they can't be combined (an unusual format, or "Convert to MP4" is
+  unticked), you still get the two files and the same `ffmpeg` command to join them. Videos saved into a document from such streams are combined the same way.
+
+## 1.14.1
+- Fixed: **Vimeo videos are now found whole, without playing them.** Vimeo's player only fetches a few seconds at a time, so the video list used to fill up with
+  small pieces (each a slice of the video) as you watched. Now, when a page has a Vimeo player (or is a Vimeo page), PageMate reads the player page for the
+  video's full stream and lists that one entry straight away, with its real title and length, so you can download the whole video without watching it.
+  The pieces seen while playing are no longer listed. Needs access allowed on the Save page, as before. Videos whose owner restricts where they can be
+  embedded may still need the page to be open and the video played once, then Rescan.
+
 ## 1.14.0
 - New: **check your camera and microphone before recording.** With a camera or microphone in the recording, a **Check camera & mic** button (in both the toolbox
   recorder and the Recorder window) shows what your camera sees and a **microphone level bar** that moves as you speak. Starting the recording uses that same

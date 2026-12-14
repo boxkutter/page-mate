@@ -1361,6 +1361,9 @@ const MEDIA_KEY = 'krMedia';
 const MAX_PER_TAB = 60;
 const MIN_FILE_BYTES = 150 * 1024;           // ignore tiny clips (ads, previews, UI sounds)
 const SEGMENT_URL = /\.(ts|m4s|cmfv|cmfa|fmp4|vtt|webvtt|aac|mp2t)(?:[?#]|$)/i;
+// Vimeo's player fetches a video as many byte-range pieces of one file (".../range/prot/.../x.mp4?...&range=3955-783817");
+// each is only a slice of the video, so none is offered as a file (the Save page finds the whole video from the player page).
+const RANGE_PIECE = /vimeocdn\.com\/.*[?&]range=\d+-\d+/i;
 const MEDIA_URL = /\.(m3u8|mpd|mp4|m4v|webm|mov|mkv|m4a|mp3|ogv|ogg|opus|flac|wav)(?:[?#]|$)/i;
 
 let sniffEnabled = true;
@@ -1386,7 +1389,7 @@ function headerValue(headers, name) {
 
 function classifyMedia(details) {
   const url = details.url;
-  if (SEGMENT_URL.test(url)) return null;
+  if (SEGMENT_URL.test(url) || RANGE_PIECE.test(url)) return null;
   const mime = headerValue(details.responseHeaders, 'content-type').split(';')[0].trim().toLowerCase();
   if (/^video\/(mp2t|iso\.segment)$/.test(mime) || mime === 'audio/aac' || mime === 'text/vtt') return null;
   let kind = null;

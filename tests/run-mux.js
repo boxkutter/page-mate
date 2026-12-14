@@ -43,6 +43,32 @@ const dur = f => +JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entr
     for (let i = 0; same && i < Math.min(pa.length, pb.length) - off; i++) if (pa[pa.length - 1 - i] !== pb[pb.length - 1 - i]) same = false;
     check(file + ' -> .m4a: decoded sound identical to the original (lossless)', same);
   }
+  // video-only + audio-only (a stream that keeps its sound apart) -> one MP4
+  {
+    const src = path.join(__dirname, 'hls-fixture/src.mp4');
+    const v = path.join(out, 'split-video.mp4'), a = path.join(out, 'split-audio.m4a'), dst = path.join(out, 'merged.mp4');
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', src, '-an', '-c', 'copy', '-movflags', 'frag_keyframe+empty_moov+default_base_moof', v]);
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', src, '-vn', '-c', 'copy', '-movflags', 'frag_keyframe+empty_moov+default_base_moof', a]);
+    let prog = 0;
+    const r = await KRMux.mergeToMp4(new Blob([fs.readFileSync(v)]), new Blob([fs.readFileSync(a)]), { onProgress: p => { prog = p; } });
+    fs.writeFileSync(dst, Buffer.from(await r.blob.arrayBuffer()));
+    const streams = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type', '-of', 'json', dst])).streams.map(x => x.codec_type).sort();
+    check('merge: one file with one picture and one sound track', streams.join() === 'audio,video', streams.join());
+    check('merge: duration kept', Math.abs(dur(dst) - dur(src)) < 0.15, dur(src).toFixed(2) + 's -> ' + dur(dst).toFixed(2) + 's');
+    check('merge: progress reported to 100%', prog === 1);
+    execFileSync('ffmpeg', ['-v', 'error', '-i', dst, '-f', 'null', '-']);
+    check('merge: decodes with no errors', true);
+    const ha = videoHashes(src), hb = videoHashes(dst);
+    check('merge: every video frame identical (no re-encode)', ha.length > 100 && ha.length === hb.length && ha.every((x, i) => x === hb[i]), ha.length + ' frames');
+    const pa = audioPcm(src), pb = audioPcm(dst);
+    const off = Math.abs(pa.length - pb.length); let same = off <= 4096 * 4;
+    for (let i = 0; same && i < Math.min(pa.length, pb.length) - off; i++) if (pa[pa.length - 1 - i] !== pb[pb.length - 1 - i]) same = false;
+    check('merge: decoded audio identical', pa.length > 0 && same, (pa.length / 4) + ' vs ' + (pb.length / 4) + ' samples');
+    const noSound = await KRMux.mergeToMp4(new Blob([fs.readFileSync(v)]), new Blob([fs.readFileSync(v)])).then(() => null, e => e);
+    check('merge: no sound track in the audio file fails clearly', noSound && noSound.code === 'unsupported', noSound && noSound.message);
+    const bigM = await KRMux.mergeToMp4(new Blob([new Uint8Array(10)]), new Blob([new Uint8Array(10)]), { maxBytes: 5 }).then(() => null, e => e);
+    check('merge: size guard', bigM && bigM.code === 'too-big');
+  }
   const silent = await KRMux.toMp4(new Blob([fs.readFileSync(path.join(__dirname, 'hls-fixture/silent.mp4'))]), { audioOnly: true }).then(() => null, e => e);
   check('a video with no sound track fails with a clear message', silent && silent.code === 'no-audio', silent && silent.message);
   const bad = await KRMux.toMp4(new Blob([Buffer.from('this is not a video at all, just text '.repeat(100))])).then(() => null, e => e);

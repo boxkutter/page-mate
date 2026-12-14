@@ -241,12 +241,14 @@ or right-click directly on a video → **Download this video…**, which jumps s
 - Works with plain video files (MP4, WebM…) and HLS (`.m3u8`) streams, including ordinary encrypted HLS. Sites that
   only serve a video when it is requested "from the player page" are handled. Subtitles are saved too when the player
   has them.
+- **Vimeo** players are read directly: the whole video is listed as soon as you open the Download tab (with access allowed),
+  without playing it, so there is no need to watch it through.
 - If you press play and nothing shows up, press **Rescan page**. If the video began playing before you allowed
   access, reload the page, press play, then rescan.
 - **Streams are converted to MP4 automatically** (tick box on the Download tab). The video is re-wrapped, not
   re-encoded, so quality is exactly what was downloaded and it plays almost everywhere. If a video uses a format that
   can't be re-wrapped, the original `.ts` is saved instead and the row says why (`.ts` plays in VLC / mpv; convert with
-  `ffmpeg -i video.ts -c copy video.mp4`). Some streams keep the sound in a separate file; the row tells you how to merge.
+  `ffmpeg -i video.ts -c copy video.mp4`). Streams that keep the sound in a separate file (Vimeo's do) are combined into one MP4; if they can't be, you get two files and the row tells you how to merge them.
 - **Convert .ts files you already have** with the button on the Download tab. Pick them and the MP4s land in your archive folder.
   Very large files (over about 1.5 GB) are too big to convert inside the browser; use the ffmpeg command for those.
 - **Not supported:** videos protected with DRM (a licence-key system) are refused rather than worked around, DASH
